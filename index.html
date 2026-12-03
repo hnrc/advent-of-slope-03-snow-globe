@@ -3,20 +3,47 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My Advent of AI Slop entry</title>
-    <meta name="description" content="Made for Advent of AI Slop, December 2026." />
+    <title>Snow globe: Örnsköldsvik</title>
+    <meta name="description" content="A snow globe of Örnsköldsvik that you can shake: the colourful Utsikten tower, the ski jump, the frozen bay and a lot of snow." />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="My Advent of AI Slop entry" />
-    <meta property="og:description" content="Made for Advent of AI Slop, December 2026." />
+    <meta property="og:title" content="Snow globe: Örnsköldsvik" />
+    <meta property="og:description" content="A snow globe of Örnsköldsvik that you can shake: the colourful Utsikten tower, the ski jump, the frozen bay and a lot of snow." />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      body {
+        background: radial-gradient(ellipse at 50% 38%, #3a4f8c 0%, #1c2650 48%, #0b1028 100%);
+        font-family: Georgia, 'Times New Roman', serif;
+        color: #f6ecd6;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; width: 100%; height: 100%; }
+      #hint {
+        position: fixed; left: 1rem; bottom: 0.8rem; text-align: left; max-width: 16rem;
+        font-size: 0.95rem; letter-spacing: 0.04em; opacity: 0.8; pointer-events: none;
+      }
+      #shake {
+        position: fixed; right: 1.2rem; bottom: 1.2rem;
+        padding: 0.65rem 1.6rem; border-radius: 999px; border: 1px solid #e8c77a;
+        background: rgba(184, 35, 47, 0.92); color: #f6ecd6; font: 700 1rem Georgia, serif;
+        letter-spacing: 0.05em; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      }
+      #shake:hover { background: #cf2a38; }
+      #shake:active { transform: scale(0.96); }
+    </style>
     <script type="module" src="./src/badge.ts"></script>
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
     <!-- day: the day of December this was made for, 1 to 24. name: the title of that day. -->
-    <advent-badge day="1" name="Living fishtank"></advent-badge>
+    <advent-badge day="3" name="Snow globe"></advent-badge>
     <main id="app"></main>
+    <button id="shake" type="button">Shake it</button>
+    <div id="hint">Drag the globe to turn and shake it · or press space</div>
   </body>
 </html>
