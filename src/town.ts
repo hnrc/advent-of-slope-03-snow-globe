@@ -898,15 +898,16 @@ function paradiset(): THREE.Group {
   g.add(tower, glass, cap, vent);
 
   // The slide: a tube that winds three times round a vertical axis, yellow with a red edge.
-  const cx = -0.8;
-  const cz = 0.12;
+  const cx = -0.98;
+  const cz = 0.14;
+  const SR = 0.33; // radius of the spiral: its inner edge stays well clear of the white wing (which ends at x = -0.45)
   const turns = 2.4;
   const pts: THREE.Vector3[] = [new THREE.Vector3(-0.4, 0.74, -0.02)];
   const N = 90;
   for (let k = 0; k <= N; k++) {
     const t = k / N;
     const a = t * turns * Math.PI * 2;
-    pts.push(new THREE.Vector3(cx + Math.cos(a) * 0.36, 0.74 - t * 0.62, cz + Math.sin(a) * 0.36));
+    pts.push(new THREE.Vector3(cx + Math.cos(a) * SR, 0.74 - t * 0.62, cz + Math.sin(a) * SR));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
   const RAD = 10;
@@ -921,12 +922,12 @@ function paradiset(): THREE.Group {
   tube.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   g.add(new THREE.Mesh(tube, std(0xffffff, { vertexColors: true, roughness: 0.45 })));
   const stilts: THREE.BufferGeometry[] = [];
-  for (let k = 0.04; k < 1; k += 0.07) {
+  for (let k = 0.08; k < 1; k += 0.07) {
     const p = curve.getPoint(k);
     stilts.push(new THREE.CylinderGeometry(0.011, 0.011, p.y, 6).translate(p.x, p.y / 2, p.z));
   }
   g.add(new THREE.Mesh(mergeGeometries(stilts)!, std(0x6c7480)));
-  addHit(g, 1.9, 1.0, 0.8, -0.25, 0.5, 0.05);
+  addHit(g, 2.0, 1.0, 0.8, -0.3, 0.5, 0.05);
   return g;
 }
 
