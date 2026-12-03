@@ -23,20 +23,33 @@
       }
       #app { position: fixed; inset: 0; }
       #app canvas { display: block; width: 100%; height: 100%; }
+      #info {
+        position: fixed; left: 1rem; top: 0.8rem; font-size: 0.95rem; letter-spacing: 0.04em;
+        opacity: 0.85; pointer-events: none;
+      }
       #hint {
-        position: fixed; left: 1rem; bottom: 0.8rem; text-align: left; max-width: 16rem;
-        font-size: 0.95rem; letter-spacing: 0.04em; opacity: 0.8; pointer-events: none;
+        position: fixed; left: 1rem; bottom: 0.8rem; max-width: 15rem; font-size: 0.9rem;
+        letter-spacing: 0.03em; opacity: 0.75; pointer-events: none;
       }
-      #shake, #night {
-        position: fixed; right: 1.2rem; bottom: 1.2rem;
-        padding: 0.65rem 1.6rem; border-radius: 999px; border: 1px solid #e8c77a;
-        background: rgba(184, 35, 47, 0.92); color: #f6ecd6; font: 700 1rem Georgia, serif;
-        letter-spacing: 0.05em; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      #bar {
+        position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem;
+        justify-content: flex-end; align-items: center; max-width: calc(100vw - 2rem);
       }
-      #night { right: 9.2rem; background: rgba(30, 44, 92, 0.92); }
-      #night:hover { background: #2a3d7c; }
-      #shake:hover { background: #cf2a38; }
-      #shake:active { transform: scale(0.96); }
+      #bar button {
+        padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid #e8c77a;
+        background: rgba(30, 44, 92, 0.92); color: #f6ecd6; font: 700 0.95rem Georgia, serif;
+        letter-spacing: 0.04em; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      }
+      #bar button:hover { background: #2a3d7c; }
+      #bar button.active { background: #4a6a3c; }
+      #bar button.hidden { display: none; }
+      #bar #shake { background: rgba(184, 35, 47, 0.95); }
+      #bar #shake:hover { background: #cf2a38; }
+      #bar #shake:active { transform: scale(0.96); }
+      #clock { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px;
+        border: 1px solid #e8c77a; background: rgba(30, 44, 92, 0.92); font-size: 0.9rem; }
+      #time { width: 8.5rem; accent-color: #e8c77a; }
+      @media (max-width: 640px) { #hint { display: none; } }
     </style>
     <script type="module" src="./src/badge.ts"></script>
     <script type="module" src="./src/main.ts"></script>
@@ -45,8 +58,14 @@
     <!-- day: the day of December this was made for, 1 to 24. name: the title of that day. -->
     <advent-badge day="3" name="Snow globe"></advent-badge>
     <main id="app"></main>
-    <button id="night" type="button">Night</button>
-    <button id="shake" type="button">Shake it</button>
-    <div id="hint">Drag the globe to turn and shake it · or press space</div>
+    <div id="info"></div>
+    <div id="bar">
+      <label id="clock" title="Time of day in Örnsköldsvik">🌗 <input id="time" type="range" min="0" max="24" step="0.05" value="12" aria-label="Time of day" /></label>
+      <button id="now" type="button" class="hidden">Now</button>
+      <button id="weather" type="button" title="Weather">Clear</button>
+      <button id="sound" type="button" title="Sound">Sound off</button>
+      <button id="shake" type="button">Shake it</button>
+    </div>
+    <div id="hint">Grab the globe and throw it around · or press space</div>
   </body>
 </html>

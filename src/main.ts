@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Sound } from './audio';
 import { buildTown, dotTexture, G, R, rng } from './town';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -17,10 +18,12 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 const look = new THREE.Vector3(0, -0.15, 0);
 
+// The rig is the whole object you hold: glass, town and wooden base move together.
+const rig = new THREE.Group();
 const globe = new THREE.Group();
 const stand = new THREE.Group();
-scene.add(stand);
-scene.add(globe);
+rig.add(stand, globe);
+scene.add(rig);
 const BASE_Y = G - 1.18;
 
 // ---- Light: a low winter sun behind the town, cold sky fill, warm lamps.
@@ -182,15 +185,7 @@ globe.add(turntable);
 // ---- The glass, the wooden base and the plaque.
 const pmrem = new THREE.PMREMGenerator(renderer);
 const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-const nightBtn = document.querySelector<HTMLButtonElement>('#night');
-const startNight = new URLSearchParams(location.search).has('night');
-let night = startNight ? 1 : 0;
-let nightTarget = night;
-if (nightBtn && startNight) nightBtn.textContent = 'Day';
-nightBtn?.addEventListener('click', () => {
-  nightTarget = nightTarget ? 0 : 1;
-  nightBtn.textContent = nightTarget ? 'Day' : 'Night';
-});
+let night = 0;
 const glass = new THREE.Mesh(
   new THREE.SphereGeometry(R, 96, 64, 0, Math.PI * 2, 0, CUT),
   new THREE.MeshPhysicalMaterial({
@@ -293,8 +288,94 @@ shadow.scale.set(11, 1, 7);
 shadow.position.set(0, BASE_Y - 0.01, 0.2);
 scene.add(shadow);
 
+// ---- Time, weather and sound.
+const params = new URLSearchParams(location.search);
+const sound = new Sound();
+town.setListener((n) => sound.event(n));
+
+function stockholmHour(): number {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const get = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  return (get('hour') % 24) + get('minute') / 60;
+}
+const smooth = (a: number, b: number, x: number): number => {
+  const u = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+  return u * u * (3 - 2 * u);
+};
+// Mid-December at 63°N: the sun is up from about 09:00 to 14:50, so most of the day is dusk or dark.
+const darkness = (h: number): number => (h < 12 ? 1 - smooth(7.9, 9.5, h) : smooth(14.0, 15.8, h));
+const fmtTime = (h: number): string => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+
+const timeEl = document.querySelector<HTMLInputElement>('#time');
+const nowBtn = document.querySelector<HTMLButtonElement>('#now');
+const infoEl = document.querySelector<HTMLElement>('#info');
+const weatherBtn = document.querySelector<HTMLButtonElement>('#weather');
+const soundBtn = document.querySelector<HTMLButtonElement>('#sound');
+const shakeBtn = document.querySelector<HTMLButtonElement>('#shake');
+
+let manualHour: number | null = params.has('night') ? 0 : params.has('hour') ? Number(params.get('hour')) : null;
+let realHour = stockholmHour();
+let temp: string | null = null;
+const hourNow = (): number => manualHour ?? realHour;
+night = darkness(hourNow());
+
+const WEATHER = ['Clear', 'Flurries', 'Blizzard'];
+let weather = Number(params.get('weather') ?? 0);
+let wf = weather;
+let weatherTouched = params.has('weather');
+function setWeather(w: number, quiet = false): void {
+  weather = w;
+  if (weatherBtn) weatherBtn.textContent = WEATHER[w]!;
+  if (!quiet) sound.event('weather');
+}
+setWeather(weather, true);
+
+// The real sky over Örnsköldsvik, if the visitor's browser can reach it. No key, nothing sent about the visitor.
+fetch('https://api.open-meteo.com/v1/forecast?latitude=63.29&longitude=18.72&current=temperature_2m,snowfall,wind_speed_10m,weather_code&wind_speed_unit=ms')
+  .then((r) => r.json() as Promise<{ current: { temperature_2m: number; snowfall: number; wind_speed_10m: number; weather_code: number } }>)
+  .then(({ current: c }) => {
+    const deg = Math.round(c.temperature_2m);
+    temp = `${deg < 0 ? '−' : ''}${Math.abs(deg)} °C`;
+    const snowing = [71, 73, 75, 77, 85, 86].includes(c.weather_code) || c.snowfall > 0;
+    const heavy = c.weather_code === 75 || c.weather_code === 86 || c.snowfall >= 1 || c.wind_speed_10m >= 10;
+    if (!weatherTouched) setWeather(snowing ? (heavy ? 2 : 1) : 0, true);
+  })
+  .catch(() => {});
+
+timeEl?.addEventListener('input', () => {
+  manualHour = Number(timeEl.value);
+  nowBtn?.classList.remove('hidden');
+});
+nowBtn?.addEventListener('click', () => {
+  manualHour = null;
+  nowBtn.classList.add('hidden');
+  sound.event('click');
+});
+nowBtn?.classList.toggle('hidden', manualHour === null);
+weatherBtn?.addEventListener('click', () => {
+  weatherTouched = true;
+  setWeather((weather + 1) % 3);
+});
+soundBtn?.addEventListener('click', () => {
+  void sound.toggle().then((on) => {
+    soundBtn.textContent = on ? 'Sound on' : 'Sound off';
+    soundBtn.classList.toggle('active', on);
+  });
+});
+setInterval(() => {
+  realHour = stockholmHour();
+}, 20000);
+
+// ---- Haze: in a blizzard the sky inside the glass whitens.
+const haze = new THREE.Mesh(
+  new THREE.SphereGeometry(R - 0.12, 48, 32, 0, Math.PI * 2, 0, CUT),
+  new THREE.MeshBasicMaterial({ color: 0xe3ebff, side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }),
+);
+haze.renderOrder = 4;
+globe.add(haze);
+
 // ---- Snow: flakes live in the globe, with a little physics.
-const N = 2400;
+const N = 3200;
 const pos = new Float32Array(N * 3);
 const vel = new Float32Array(N * 3);
 const seed = new Float32Array(N);
@@ -314,47 +395,77 @@ for (let i = 0; i < N; i++) {
 const flakeGeo = new THREE.BufferGeometry();
 flakeGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
 flakeGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R);
-const flakeMap = dotTexture();
-const flakes = new THREE.Points(
-  flakeGeo,
-  new THREE.PointsMaterial({ map: flakeMap, color: 0xffffff, size: 0.075, transparent: true, opacity: 0.95, depthWrite: false, sizeAttenuation: true }),
-);
+const flakeMat = new THREE.PointsMaterial({ map: dotTexture(), color: 0xffffff, size: 0.075, transparent: true, opacity: 0.95, depthWrite: false, sizeAttenuation: true });
+const flakes = new THREE.Points(flakeGeo, flakeMat);
 flakes.renderOrder = 5;
 globe.add(flakes);
 
 let energy = 1.3; // how shaken the water is
-const wobble = { x: 0, y: 0, vx: 0, vy: 0 };
 let spin = 0.25;
 let interacted = false;
 
-function shake(amount: number): void {
-  energy = Math.min(1.6, energy + amount);
-  wobble.vx += (Math.random() - 0.5) * amount * 2.2;
-  wobble.vy += (Math.random() - 0.5) * amount * 2.2;
+// The rig: a spring-mounted toy. Dragging pulls it around; letting go lets it fall back onto the table.
+const body = { x: 0, y: 0, vx: 0, vy: 0 };
+const target = { x: 0, y: 0 };
+const accel = new THREE.Vector2();
+let unitsPerPx = 0.01;
+let dragging = false;
+let shakeT = -1;
+
+const R2 = (R - 0.1) ** 2;
+function respawn(k: number, s: number): void {
+  const y = R * (0.55 + 0.4 * ((s * 7.13) % 1));
+  const rad = Math.sqrt(Math.max(0.01, R2 - y * y)) * Math.sqrt(((s * 3.7) % 1) * 0.9 + 0.05);
+  const a = s * 12.9898 + Math.random() * 6.28;
+  pos[k] = Math.cos(a) * rad;
+  pos[k + 1] = y;
+  pos[k + 2] = Math.sin(a) * rad;
+  vel[k] = vel[k + 1] = vel[k + 2] = 0;
 }
 
 function stepFlakes(t: number, dt: number): void {
   const e = energy;
-  const lim = (R - 0.1) ** 2;
   const damp = Math.exp(-(0.9 + e * 0.6) * dt);
+  const frac = wf <= 1 ? 0.35 * wf : 0.35 + 0.65 * (wf - 1);
+  const gust = 0.5 + 0.5 * Math.sin(t * 0.31) * Math.sin(t * 0.77 + 1);
+  const windX = wf * 0.55 * gust;
+  const windZ = wf * 0.2 * Math.sin(t * 0.23);
+  // Inertia: when the glass is pushed one way the water, and the snow in it, lags the other way.
+  const wake = Math.min(40, accel.length() * 0.05 + energy * 6);
+  const ix = -accel.x * dt * 0.09;
+  const iy = -accel.y * dt * 0.09;
   for (let i = 0; i < N; i++) {
     const k = i * 3;
+    const s = seed[i]!;
+    const active = i / N < frac;
+    if (resting[i]) {
+      if (active) {
+        resting[i] = 0;
+        respawn(k, s);
+      } else if (e > 0.1 && Math.random() < Math.min(1, e * dt * 3 + wake * dt)) resting[i] = 0;
+      else continue;
+    }
     let x = pos[k]!;
     let y = pos[k + 1]!;
     let z = pos[k + 2]!;
     let vx = vel[k]!;
     let vy = vel[k + 1]!;
     let vz = vel[k + 2]!;
-    const s = seed[i]!;
-    if (resting[i]) {
-      if (e > 0.12 && Math.random() < e * dt * 3) resting[i] = 0;
-      else continue;
-    }
-    // Slow sinking plus a lazy drift, and a whirlpool while the globe is shaken.
-    const sink = -0.22 - (s % 1) * 0.12;
+    const m = 0.55 + 0.9 * ((s * 1.618) % 1);
+    const sink = (-0.22 - (s % 1) * 0.12) * (1 + 0.5 * Math.min(1, wf));
     vy += (sink - vy) * Math.min(1, 2.2 * dt);
     vx += Math.sin(t * 0.9 + s * 3 + y * 2) * 0.1 * dt;
     vz += Math.cos(t * 0.8 + s * 5 + x * 2) * 0.1 * dt;
+    if (wf > 0.01) {
+      const wk = Math.min(1, 1.2 * dt);
+      vx += (windX * (0.6 + 0.8 * (s % 1)) - vx) * wk * Math.min(1, wf);
+      vz += (windZ - vz) * wk * 0.5;
+      vx += Math.sin(t * 2.1 + s * 9 + y * 3) * 0.7 * (wf - 0.3) * dt;
+      vz += Math.cos(t * 1.9 + s * 6 + x * 3) * 0.7 * (wf - 0.3) * dt;
+      vy += Math.sin(t * 1.6 + s * 4 + x * 2.5) * 0.35 * Math.max(0, wf - 1) * dt;
+    }
+    vx += ix * m;
+    vy += iy * m;
     if (e > 0.02) {
       const f = e * 7 * dt;
       vx += (-z * 0.9 + Math.sin(t * 3.1 + s * 7 + y * 4) * 1.6) * f;
@@ -363,25 +474,43 @@ function stepFlakes(t: number, dt: number): void {
     }
     vx *= damp;
     vz *= damp;
+    const sp = Math.hypot(vx, vy, vz);
+    if (sp > 5) {
+      const c = 5 / sp;
+      vx *= c;
+      vy *= c;
+      vz *= c;
+    }
     x += vx * dt;
     y += vy * dt;
     z += vz * dt;
     if (y < FLOOR) {
+      if (active) {
+        respawn(k, s + t);
+        continue;
+      }
       y = FLOOR;
-      vx = vy = vz = 0;
+      vx = vz = 0;
+      vy = e > 0.25 ? Math.abs(vy) * 0.3 + 0.2 : 0;
       resting[i] = e > 0.25 ? 0 : 1;
-      if (e > 0.25) vy = 0.3;
     }
     const d2 = x * x + y * y + z * z;
-    if (d2 > lim) {
+    if (d2 > R2) {
+      // The glass: slide along it, bounce a little off it.
       const d = Math.sqrt(d2);
+      const nx = x / d;
+      const ny = y / d;
+      const nz = z / d;
+      const vn = vx * nx + vy * ny + vz * nz;
+      if (vn > 0) {
+        vx -= 1.35 * vn * nx;
+        vy -= 1.35 * vn * ny;
+        vz -= 1.35 * vn * nz;
+      }
       const sc = (R - 0.1) / d;
       x *= sc;
       y *= sc;
       z *= sc;
-      vx *= -0.3;
-      vy *= -0.3;
-      vz *= -0.3;
     }
     pos[k] = x;
     pos[k + 1] = y;
@@ -393,51 +522,65 @@ function stepFlakes(t: number, dt: number): void {
   flakeGeo.attributes.position!.needsUpdate = true;
 }
 
-// ---- Input: drag to turn the town and shake the globe; the button, the space bar and the phone's motion work too.
-let dragging = false;
+function shake(amount: number): void {
+  energy = Math.min(1.6, energy + amount);
+}
+
+// ---- Input: grab the globe and fling it about. A phone's motion sensors, the button and the space bar do it too.
 let lastX = 0;
 let lastY = 0;
-let lastT = 0;
-renderer.domElement.addEventListener('pointerdown', (e) => {
+const el = renderer.domElement;
+el.addEventListener('pointerdown', (e) => {
   dragging = true;
   interacted = true;
+  shakeT = -1;
   lastX = e.clientX;
   lastY = e.clientY;
-  lastT = performance.now();
-  renderer.domElement.setPointerCapture(e.pointerId);
-  renderer.domElement.style.cursor = 'grabbing';
+  el.setPointerCapture(e.pointerId);
+  el.style.cursor = 'grabbing';
+  sound.event('click');
 });
-renderer.domElement.addEventListener('pointermove', (e) => {
+el.addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
-  const now = performance.now();
-  const dtm = Math.max(8, now - lastT);
   lastX = e.clientX;
   lastY = e.clientY;
-  lastT = now;
-  spin = (dx * 0.006) / (dtm / 1000) / 60;
-  turntable.rotation.y += dx * 0.006;
-  const speed = Math.hypot(dx, dy) / dtm; // px per ms
-  if (speed > 0.6) {
-    shake(Math.min(0.12, speed * 0.04));
-    if (speed > 1.6) town.jump();
-  }
-  wobble.vx += dx * 0.0012;
-  wobble.vy += dy * 0.0012;
+  target.x = THREE.MathUtils.clamp(target.x + dx * unitsPerPx, -2.6, 2.6);
+  target.y = THREE.MathUtils.clamp(target.y - dy * unitsPerPx, -0.2, 2.0);
+  turntable.rotation.y += dx * 0.003;
+  spin = (dx * 0.003) / 0.016;
 });
 const endDrag = (): void => {
+  if (!dragging) return;
   dragging = false;
-  renderer.domElement.style.cursor = 'grab';
+  target.x = 0;
+  target.y = 0;
+  el.style.cursor = 'grab';
 };
-renderer.domElement.addEventListener('pointerup', endDrag);
-renderer.domElement.addEventListener('pointercancel', endDrag);
-renderer.domElement.style.cursor = 'grab';
+el.addEventListener('pointerup', endDrag);
+el.addEventListener('pointercancel', endDrag);
+el.style.cursor = 'grab';
 
-const button = document.querySelector<HTMLButtonElement>('#shake');
+function autoShake(): void {
+  interacted = true;
+  shakeT = 0;
+  town.jump();
+}
+shakeBtn?.addEventListener('click', () => {
+  autoShake();
+  void enableMotion();
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && e.target === document.body) {
+    e.preventDefault();
+    autoShake();
+  }
+});
+
 let motionOn = false;
 async function enableMotion(): Promise<void> {
-  if (motionOn) return;
+  if (motionOn || typeof DeviceMotionEvent === 'undefined') return;
   const DME = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
   try {
     if (typeof DME.requestPermission === 'function' && (await DME.requestPermission()) !== 'granted') return;
@@ -445,29 +588,19 @@ async function enableMotion(): Promise<void> {
     return;
   }
   motionOn = true;
-  let last = 0;
   addEventListener('devicemotion', (ev) => {
-    const a = ev.accelerationIncludingGravity;
+    const a = ev.acceleration ?? ev.accelerationIncludingGravity;
     if (!a) return;
-    const m = Math.abs(a.x ?? 0) + Math.abs(a.y ?? 0) + Math.abs(a.z ?? 0);
-    const dm = Math.abs(m - last);
-    last = m;
-    if (dm > 9) shake(Math.min(0.25, dm * 0.01));
+    const ax = a.x ?? 0;
+    const ay = a.y ?? 0;
+    if (Math.hypot(ax, ay) > 5) {
+      body.vx += ax * 0.06;
+      body.vy += ay * 0.06;
+      interacted = true;
+      town.jump();
+    }
   });
 }
-button?.addEventListener('click', () => {
-  interacted = true;
-  shake(1.1);
-  town.jump();
-  void enableMotion();
-});
-addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && e.target === document.body) {
-    e.preventDefault();
-    shake(1.1);
-    town.jump();
-  }
-});
 
 // ---- Layout.
 function resize(): void {
@@ -476,11 +609,12 @@ function resize(): void {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
-  const needH = 7.6; // globe and base
-  const needW = 7.4;
+  const needH = 6.7; // globe and base
+  const needW = 6.8;
   const dH = needH / 2 / Math.tan(vf);
   const dW = needW / 2 / (Math.tan(vf) * camera.aspect);
   const d = Math.max(dH, dW);
+  unitsPerPx = (2 * d * Math.tan(vf)) / h;
   camera.position.set(0, look.y + 0.35 * d, d);
   camera.lookAt(look);
   camera.updateProjectionMatrix();
@@ -491,33 +625,98 @@ resize();
 // ---- Loop.
 const clock = new THREE.Clock();
 let time = 0;
+let infoT = 0;
+let shakeSound = 0;
+const prevV = new THREE.Vector2();
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 1 / 20);
+  const dt = Math.max(1 / 240, Math.min(clock.getDelta(), 1 / 20));
   time += dt;
+
+  if (params.has('shake') && shakeT < 0 && time > Number(params.get('shake')) && time < Number(params.get('shake')) + 0.1) autoShake();
+  // The scripted shake (button, space bar): the globe is hurled left, right, up and down, then lets go.
+  if (shakeT >= 0) {
+    shakeT += dt;
+    const k = Math.max(0, 1 - shakeT / 1.35);
+    target.x = Math.sin(shakeT * 24) * 0.55 * k;
+    target.y = 0.45 * k + Math.abs(Math.cos(shakeT * 12)) * 0.35 * k;
+    if (shakeT > 1.35) {
+      shakeT = -1;
+      target.x = target.y = 0;
+    }
+  }
+  // Spring-mounted body, with a table to land on.
+  const stiff = dragging || shakeT >= 0 ? 260 : 55;
+  const damping = dragging || shakeT >= 0 ? 20 : 4.5;
+  body.vx += ((target.x - body.x) * stiff - body.vx * damping) * dt;
+  body.vy += ((target.y - body.y) * stiff - body.vy * damping - (dragging || shakeT >= 0 ? 0 : 9)) * dt;
+  body.x += body.vx * dt;
+  body.y += body.vy * dt;
+  if (body.y < 0) {
+    if (body.vy < -0.8) {
+      const hit = Math.min(1.5, -body.vy / 3);
+      sound.event('thump', hit);
+      shake(0.25 * hit);
+    }
+    body.y = 0;
+    body.vy *= -0.32;
+  }
+  rig.position.set(body.x, body.y, 0);
+  rig.rotation.z = THREE.MathUtils.clamp(-body.vx * 0.045, -0.3, 0.3);
+  rig.rotation.x = THREE.MathUtils.clamp(-body.vy * 0.02, -0.15, 0.15);
+  shadow.scale.set(11 * (1 - Math.min(0.35, body.y * 0.18)), 1, 7 * (1 - Math.min(0.35, body.y * 0.18)));
+  (shadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - Math.min(0.5, body.y * 0.3));
+  shadow.position.x = body.x * 0.85;
+
+  // The acceleration of the glass, smoothed, drives the snow.
+  const ax = (body.vx - prevV.x) / dt;
+  const ay = (body.vy - prevV.y) / dt;
+  prevV.set(body.vx, body.vy);
+  accel.x += (THREE.MathUtils.clamp(ax, -600, 600) - accel.x) * 0.45;
+  accel.y += (THREE.MathUtils.clamp(ay, -600, 600) - accel.y) * 0.45;
+  const mag = accel.length();
+  const speed = Math.hypot(body.vx, body.vy);
+  energy = Math.max(energy, Math.min(1.6, speed * 0.3 + mag * 0.006));
   energy *= Math.exp(-0.42 * dt);
   if (energy < 0.004) energy = 0;
+  shakeSound -= dt;
+  if (mag > 70 && shakeSound <= 0) {
+    sound.event('shake', Math.min(1.5, mag / 220));
+    shakeSound = 0.17;
+  }
+
   if (!dragging) {
-    turntable.rotation.y += spin * dt * 60 * 0.016;
+    turntable.rotation.y += spin * dt;
     spin += ((interacted ? 0 : 0.05) - spin) * Math.min(1, 1.3 * dt);
   }
-  // The globe sways on its base like a springy toy.
-  wobble.vx += (-wobble.x * 60 - wobble.vx * 5) * dt;
-  wobble.vy += (-wobble.y * 60 - wobble.vy * 5) * dt;
-  wobble.x += wobble.vx * dt;
-  wobble.y += wobble.vy * dt;
-  globe.position.set(0, 0, 0);
-  globe.rotation.z = THREE.MathUtils.clamp(-wobble.x, -0.05, 0.05);
-  globe.rotation.x = THREE.MathUtils.clamp(wobble.y, -0.05, 0.05);
-  night += (nightTarget - night) * Math.min(1, 1.6 * dt);
+
+  // Time of day, weather.
+  const h = hourNow();
+  if (timeEl && manualHour === null && document.activeElement !== timeEl) timeEl.value = String(h);
+  wf += (weather - wf) * Math.min(1, 0.7 * dt);
+  const n = darkness(h);
+  night += (n - night) * Math.min(1, 2.5 * dt);
   nightMat.opacity = night;
   auroraMat.uniforms.t!.value = time;
-  auroraMat.uniforms.k!.value = night;
-  sun.intensity = 3.2 - 2.5 * night;
+  auroraMat.uniforms.k!.value = night * (1 - 0.6 * Math.min(1, wf));
+  const storm = Math.min(1, wf * 0.55);
+  sun.intensity = (3.2 - 2.5 * night) * (1 - 0.55 * storm);
   sun.color.setHex(night > 0.5 ? 0x8fa8ff : 0xffc48a);
-  hemi.intensity = 1.25 - 0.7 * night;
+  hemi.intensity = (1.25 - 0.7 * night) * (1 - 0.15 * storm);
   fill.intensity = 1.5 - 0.9 * night;
+  const hz = Math.max(0, wf - 0.4) * 0.28;
+  const hm = haze.material as THREE.MeshBasicMaterial;
+  hm.opacity = hz;
+  hm.color.setRGB(0.89 - 0.62 * night, 0.92 - 0.6 * night, 1 - 0.5 * night);
+  flakeMat.size = 0.075 + 0.02 * Math.min(1, wf);
   town.setNight(night);
   town.update(time, dt);
   stepFlakes(time, dt);
+  sound.update({ energy, accel: mag, weather: wf, night }, time, dt);
+
+  infoT -= dt;
+  if (infoT <= 0 && infoEl) {
+    infoT = 0.5;
+    infoEl.textContent = `Örnsköldsvik · ${fmtTime(h)}${manualHour === null ? '' : ' (set)'}${temp ? ' · ' + temp : ''}`;
+  }
   renderer.render(scene, camera);
 });

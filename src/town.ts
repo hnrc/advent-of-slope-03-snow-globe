@@ -21,7 +21,26 @@ const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterial
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 
 const snowMat = std(0xf4f7ff, { roughness: 0.95 });
-const litMats: THREE.MeshStandardMaterial[] = [];
+export const nightU = { value: 0 };
+
+// Windows switch on one by one as it gets dark: the emissive map stores a per-window threshold in its red channel.
+function patchLit(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = nightU;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#ifdef USE_EMISSIVEMAP
+          vec4 eCol = texture2D( emissiveMap, vEmissiveMapUv );
+          float thr = clamp((1.0 - eCol.r) * 1.25, 0.0, 1.0);
+          float on = step(0.04, eCol.r) * smoothstep(thr, thr + 0.12, uNight);
+          totalEmissiveRadiance *= vec3(1.0, 0.72, 0.38) * on * 1.9;
+        #endif`,
+      );
+  };
+  return m;
+}
 
 export function dotTexture(soft = 0.0): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -68,7 +87,8 @@ function facade(wall: string, cols: number, rows: number, seed: number, litChanc
       ca.fillStyle = lit ? '#ffd58a' : win;
       ca.fillRect(px, py, ww, wh);
       if (lit) {
-        cb.fillStyle = '#ffb457';
+        const v = Math.round(255 * (0.35 + 0.65 * r()));
+        cb.fillStyle = `rgb(${v},${v},${v})`;
         cb.fillRect(px, py, ww, wh);
       }
       ca.strokeStyle = 'rgba(255,255,255,0.3)';
@@ -78,15 +98,15 @@ function facade(wall: string, cols: number, rows: number, seed: number, litChanc
   }
   const map = new THREE.CanvasTexture(a);
   const emissiveMap = new THREE.CanvasTexture(b);
-  map.colorSpace = emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  map.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.colorSpace = THREE.NoColorSpace;
   map.anisotropy = emissiveMap.anisotropy = 4;
   return { map, emissiveMap };
 }
 
-function block(w: number, h: number, d: number, wall: string, cols: number, rows: number, seed: number, lit = 0.4) {
+function block(w: number, h: number, d: number, wall: string, cols: number, rows: number, seed: number, lit = 0.55) {
   const f = facade(wall, cols, rows, seed, lit);
-  const side = std(0xffffff, { map: f.map, emissive: 0xffffff, emissiveMap: f.emissiveMap, emissiveIntensity: 0.85 });
-  litMats.push(side);
+  const side = patchLit(std(0xffffff, { map: f.map, emissive: 0xffffff, emissiveMap: f.emissiveMap }));
   const top = snowMat;
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, top, top, side, side]);
 }
@@ -417,11 +437,11 @@ function arena(): THREE.Group {
   ca.fillRect(0, 205, W, 8);
   const map = new THREE.CanvasTexture(a);
   const em = new THREE.CanvasTexture(b);
-  map.colorSpace = em.colorSpace = THREE.SRGBColorSpace;
+  map.colorSpace = THREE.SRGBColorSpace;
+  em.colorSpace = THREE.NoColorSpace;
   map.anisotropy = 8;
   const plain = std(0xa3a9b1);
-  const front = std(0xffffff, { map, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 0.8 });
-  litMats.push(front);
+  const front = patchLit(std(0xffffff, { map, emissive: 0xffffff, emissiveMap: em }));
   const hall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.62, 0.7), [plain, plain, snowMat, plain, front, plain]);
   hall.position.set(0.1, 0.31, 0);
   const tower = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.92, 0.7), [std(0xa42a2e), std(0xa42a2e), snowMat, std(0xa42a2e), std(0xa42a2e), std(0xa42a2e)]);
@@ -436,7 +456,7 @@ function arena(): THREE.Group {
 }
 
 // A ski jumper who rides the in-run of the tower, flies, lands and glides out onto the snow.
-function makeJumper(parent: THREE.Object3D): { update(dt: number): void; trigger(): void } {
+function makeJumper(parent: THREE.Object3D, emit: (n: string) => void): { update(dt: number): void; trigger(): void } {
   const L = 1.35;
   const a = 0.52;
   const x0 = 0.26;
@@ -481,6 +501,7 @@ function makeJumper(parent: THREE.Object3D): { update(dt: number): void; trigger
         timer -= dt;
         if (timer <= 0) {
           phase = 'slide';
+          emit('slide');
           u = 0;
           sk.visible = true;
           sk.scale.setScalar(1.25);
@@ -494,6 +515,7 @@ function makeJumper(parent: THREE.Object3D): { update(dt: number): void; trigger
         lean = 1.1;
         if (u >= 1) {
           phase = 'fly';
+          emit('jump');
           vx = 1.15 * dx;
           vy = 1.15 * dy + 0.4;
         }
@@ -506,6 +528,7 @@ function makeJumper(parent: THREE.Object3D): { update(dt: number): void; trigger
         if (py <= 0) {
           py = 0;
           phase = 'glide';
+          emit('land');
           vx *= 0.8;
         }
       } else if (phase === 'glide') {
@@ -561,11 +584,14 @@ export interface Town {
   update(t: number, dt: number): void;
   setNight(n: number): void;
   jump(): void;
+  setListener(fn: (name: string) => void): void;
 }
 
 export function buildTown(): Town {
   const group = new THREE.Group();
   const animated: Array<(t: number, dt: number) => void> = [];
+  let listener: (name: string) => void = () => {};
+  const emit = (name: string): void => listener(name);
   const glows: THREE.Sprite[] = [];
   let fireBase = 2.0;
   const place = (o: THREE.Object3D, x: number, z: number, y = 0, rot = 0) => {
@@ -597,13 +623,13 @@ export function buildTown(): Town {
   // Landmarks.
   place(utsikten(), -0.75, -0.95, 0.08, 0.35);
   const ski = place(skiTower(), -1.75, 0.2, 0, -0.75);
-  const jumper = makeJumper(ski);
+  const jumper = makeJumper(ski, emit);
   animated.push((_t, dt) => jumper.update(dt));
 
   // Waterfront houses, gables to the bay.
   const wall = ['#b3342f', '#dba43f', '#a63a2e', '#e8c98a', '#c9644a', '#8a3a30', '#d98b3a'];
   const r = rng(21);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 3; i++) {
     const h = 0.55 + r() * 0.45;
     const w = 0.4;
     const hs = house(w, h, 0.55, wall[i % wall.length]!, 2, Math.round(h / 0.22), 30 + i);
@@ -611,7 +637,6 @@ export function buildTown(): Town {
   }
   place(house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.5, -1.15);
   place(house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 1.1, -1.12);
-  place(house(0.5, 0.8, 0.55, '#e5c27a', 2, 4, 73), 1.7, -1.0);
   const hotel = block(0.58, 1.9, 0.5, '#dfe5ea', 3, 9, 88, 0.5);
   hotel.position.y = 0.95;
   place(hotel, 1.35, -1.6, 0.95);
@@ -620,14 +645,15 @@ export function buildTown(): Town {
   group.add(hroof);
 
   // Hägglunds Arena, the hockey temple.
-  place(arena(), 0.3, -1.95, 0.0);
+  const arenaObj = place(arena(), 1.85, 1.0, 0.0, -0.1);
+  arenaObj.scale.setScalar(0.78);
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
   const qm = std(0x7d848d);
-  place(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 1.5), [qm, qm, snowMat, qm, qm, qm]), 2.12, 0.65, 0.035);
+  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.5), [qm, qm, snowMat, qm, qm, qm]), 2.1, -0.45, 0.035);
   for (const [z, cab, ph] of [
-    [0.25, 0x2f7d4f, 0],
-    [0.98, 0x2a6bb8, 2.1],
+    [-0.8, 0x2f7d4f, 0],
+    [-0.1, 0x2a6bb8, 2.1],
   ] as const) {
     const c = crane(cab);
     place(c.group, 2.1, z, 0.07);
@@ -732,6 +758,7 @@ export function buildTown(): Town {
       if (t - tHold > 1.7) {
         target = (holder + 1 + Math.floor(Math.random() * (skaters.length - 1))) % skaters.length;
         tPass = t;
+        emit('pass');
         from.copy(puck.position);
       }
     } else {
@@ -740,6 +767,7 @@ export function buildTown(): Town {
       puck.position.lerpVectors(from, to, 1 - (1 - u) ** 2);
       if (u >= 1) {
         holder = target;
+        emit('catch');
         target = -1;
         tHold = t;
       }
@@ -859,8 +887,8 @@ export function buildTown(): Town {
     [1.2, -0.45, 1.25],
     [1.0, -1.1, 0.8],
     [1.35, -1.6, 0.5],
-    [2.1, 0.65, 0.8],
-    [0.3, -1.95, 1.0],
+    [1.98, 0.95, 0.75],
+    [2.1, -0.45, 0.95],
     [0.5, -1.15, 0.4],
   ];
   const rt = rng(99);
@@ -900,12 +928,15 @@ export function buildTown(): Town {
       for (const a of animated) a(t, dt);
     },
     setNight(n) {
-      for (const m of litMats) m.emissiveIntensity = 0.85 + 0.95 * n;
+      nightU.value = n;
       glowMat.opacity = 0.5 + 0.5 * n;
       for (const g of glows) g.scale.setScalar(0.28 + 0.2 * n);
       (iceMesh.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.28 + 0.4 * n;
       fireBase = 2.0 + 1.4 * n;
     },
     jump: () => jumper.trigger(),
+    setListener(fn) {
+      listener = fn;
+    },
   };
 }
