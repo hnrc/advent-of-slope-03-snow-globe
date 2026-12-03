@@ -1,5 +1,4 @@
-// The christmassy page around the globe: string lights across the top, a countdown, snow falling behind the glass.
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The christmassy page around the globe: string lights across the top and a countdown.
 const NS = 'http://www.w3.org/2000/svg';
 const COLORS = ['#ff3b30', '#ffc23a', '#35d06a', '#3aa0ff'];
 
@@ -63,44 +62,3 @@ function countdown(): string {
 }
 const cd = document.querySelector('#countdown');
 if (cd) cd.textContent = countdown();
-
-const cv = document.querySelector<HTMLCanvasElement>('#bgsnow');
-if (cv && !reduce) {
-  const ctx = cv.getContext('2d')!;
-  let w = 0;
-  let h = 0;
-  const flakes: Array<{ x: number; y: number; r: number; v: number; ph: number }> = [];
-  const size = (): void => {
-    const dpr = Math.min(devicePixelRatio, 1.5);
-    w = innerWidth;
-    h = innerHeight;
-    cv.width = w * dpr;
-    cv.height = h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const want = Math.min(170, Math.round((w * h) / 9000));
-    while (flakes.length < want) flakes.push({ x: Math.random() * w, y: Math.random() * h, r: 0.8 + Math.random() * 2.2, v: 14 + Math.random() * 30, ph: Math.random() * 6.28 });
-    flakes.length = want;
-  };
-  size();
-  addEventListener('resize', size);
-  let last = performance.now();
-  const tick = (now: number): void => {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    ctx.clearRect(0, 0, w, h);
-    for (const f of flakes) {
-      f.y += f.v * dt;
-      f.x += Math.sin(now / 1700 + f.ph) * 9 * dt;
-      if (f.y > h + 4) {
-        f.y = -4;
-        f.x = Math.random() * w;
-      }
-      ctx.fillStyle = `rgba(255,255,255,${0.25 + f.r * 0.17})`;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, 6.3);
-      ctx.fill();
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}

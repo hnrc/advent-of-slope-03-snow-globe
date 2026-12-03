@@ -1087,13 +1087,13 @@ export function buildTown(): Town {
   group.add(hroof);
 
   // Paradiset, the pool and its slide, at the right edge.
-  const pool = place(paradiset(), 2.0, 1.3, 0.0, 0.0);
-  pool.scale.setScalar(0.56);
+  const pool = place(paradiset(), 1.75, 0.85, 0.0, -0.55);
+  pool.scale.setScalar(0.85);
   pool.userData.landmark = 'paradiset';
 
   // Hägglunds Arena, the hockey temple.
-  const arenaObj = place(arena(), 2.4, 0.5, 0.0, -0.08);
-  arenaObj.scale.setScalar(0.78);
+  const arenaObj = place(arena(), 2.2, -0.15, 0.0, -0.3);
+  arenaObj.scale.setScalar(0.66);
   arenaObj.userData.landmark = 'arena';
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
@@ -1110,13 +1110,13 @@ export function buildTown(): Town {
       c.boom.rotation.y = Math.PI + 0.3 * Math.sin(t * 0.22 + ph);
     });
   }
-  const ice = new THREE.Vector3(0.5, G, 1.0);
+  const ice = new THREE.Vector3(0.2, G, 1.0);
   place(ship(), ice.x + 0.82, ice.z, 0.02, Math.PI / 2);
 
 
   // The frozen bay.
   const iceMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.05, 1.05, 0.03, 64),
+    new THREE.CylinderGeometry(0.98, 0.98, 0.03, 64),
     new THREE.MeshPhysicalMaterial({
       color: 0xbfe6f4,
       roughness: 0.14,
@@ -1128,7 +1128,7 @@ export function buildTown(): Town {
   );
   iceMesh.position.set(ice.x, G + 0.015, ice.z);
   group.add(iceMesh);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.035, 8, 64).rotateX(Math.PI / 2), snowMat);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.99, 0.035, 8, 64).rotateX(Math.PI / 2), snowMat);
   rim.position.set(ice.x, G + 0.03, ice.z);
   group.add(rim);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.035, 0.14), std(0xcaa57a));
@@ -1188,7 +1188,7 @@ export function buildTown(): Town {
     const net = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
     net.position.set(0, 0.035, -0.03);
     goal.add(bar, net);
-    goal.position.set(ice.x, G + 0.03, ice.z + dir * 0.9);
+    goal.position.set(ice.x, G + 0.03, ice.z + dir * 0.84);
     goal.rotation.y = dir > 0 ? 0 : Math.PI;
     group.add(goal);
   }
@@ -1469,7 +1469,7 @@ export function buildTown(): Town {
     if (along > -0.4 && along < 3.0 && Math.abs(rx * skiDir.y - rz * skiDir.x) < 0.65) return true; // the ski run
     for (const [ax, az, ar] of [
       [-1.0, -0.95, 0.9],
-      [0.5, 1.0, 1.3],
+      [0.2, 1.0, 1.25],
       [0.4, -0.5, 1.3],
       [1.2, -1.3, 0.8],
       [-0.45, -1.65, 0.6],
@@ -1478,8 +1478,8 @@ export function buildTown(): Town {
       [-1.0, 2.15, 0.75],
       [-0.65, 0.45, 0.3],
       [1.95, -0.8, 0.85],
-      [2.4, 0.5, 0.95],
-      [2.0, 1.3, 0.85],
+      [2.2, -0.15, 0.8],
+      [1.75, 0.85, 1.2],
     ] as const)
       if (Math.hypot(x - ax, z - az) < ar) return true;
     return false;
