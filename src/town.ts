@@ -747,12 +747,10 @@ export function buildTown(): Town {
   const hillGeo = new THREE.SphereGeometry(1, 32, 16);
   const hills: Array<{ m: THREE.Mesh; sy: number }> = [];
   for (const [x, z, sx, sy, sz] of [
-    [-3.05, 0.5, 0.5, 0.24, 0.6],
-    [3.0, -0.1, 0.45, 0.2, 0.55],
+    [-3.15, -0.25, 0.4, 0.22, 0.5],
     [-1.4, -2.85, 0.9, 0.28, 0.55],
     [0.5, -3.05, 0.9, 0.22, 0.4],
     [-2.6, -2.0, 0.55, 0.25, 0.55],
-    [-2.65, 1.75, 0.5, 0.18, 0.45],
   ] as const) {
     const h = new THREE.Mesh(hillGeo, snowMat);
     h.scale.set(sx, sy, sz);
@@ -928,7 +926,7 @@ export function buildTown(): Town {
   });
 
   // Campfire with two people.
-  const fire = new THREE.Vector3(-2.15, G, 1.5);
+  const fire = new THREE.Vector3(-1.75, G, 1.55);
   const log = std(0x4b2f1c);
   for (let i = 0; i < 3; i++) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 6), log);
@@ -1005,31 +1003,50 @@ export function buildTown(): Town {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 14).rotateX(Math.PI / 2), std(0xd8282f));
   scarf.position.y = 0.245;
   sm.add(carrot, scarf);
-  place(sm, -1.65, 1.95, 0.0, 0.7);
+  place(sm, -1.2, 2.1, 0.0, 0.7);
 
 
   // ---- The church, a water tower, a railway that runs through two tunnels, a road with cars, chimney smoke.
   place(church(), -0.45, -1.65, 0.0, 0.1).userData.landmark = 'church';
   place(waterTower(), -1.95, -1.7, 0.0);
 
-  // The railway runs straight across the back and disappears into a rock tunnel at each end.
-  const TZ = -2.15;
-  const TUN = 1.5; // where the tunnels begin
-  const END = 1.86; // the train is hidden inside a tunnel beyond this
+  // The railway curves along the front-left rim, in front of everything, and goes into a rock tunnel at each end.
+  const deg = (d: number): number => THREE.MathUtils.degToRad(d);
+  const RR = 3.0;
+  const B0 = deg(100);
+  const B1 = deg(166);
+  const M0 = deg(112); // the tunnel mouths: the train is hidden outside this stretch
+  const M1 = deg(154);
+  const ballast = new THREE.Mesh(new THREE.RingGeometry(RR - 0.085, RR + 0.085, 96, 1, -B1, B1 - B0).rotateX(-Math.PI / 2), std(0x9aa3b2));
+  place(ballast, 0, 0, 0.007);
   const steelRail = std(0x4a4f58, { metalness: 0.5, roughness: 0.4 });
-  place(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.014, 0.14), std(0x9aa3b2)), 0, TZ, 0.007);
-  for (const dz of [-0.045, 0.045]) place(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.012, 0.012), steelRail), 0, TZ + dz, 0.02);
+  for (const dr of [-0.045, 0.045]) {
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(RR + dr, 0.008, 4, 96, B1 - B0).rotateZ(-B1).rotateX(-Math.PI / 2), steelRail);
+    place(rail, 0, 0, 0.02);
+  }
   const sleepers: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 90; i++) sleepers.push(new THREE.BoxGeometry(0.022, 0.01, 0.13).translate(-2.22 + i * 0.05, 0, 0));
-  place(new THREE.Mesh(mergeGeometries(sleepers)!, std(0x5b4636)), 0, TZ, 0.017);
-  place(tunnel(), TUN, TZ, 0, 0);
-  place(tunnel(), -TUN, TZ, 0, Math.PI);
+  for (let ang = B0 + 0.01; ang < B1; ang += 0.019) {
+    const g = new THREE.BoxGeometry(0.022, 0.01, 0.13);
+    g.rotateY(Math.atan2(-Math.cos(ang), -Math.sin(ang)));
+    g.translate(Math.cos(ang) * RR, 0, Math.sin(ang) * RR);
+    sleepers.push(g);
+  }
+  place(new THREE.Mesh(mergeGeometries(sleepers)!, std(0x5b4636)), 0, 0, 0.017);
+  // A tunnel's mouth faces the track; its body runs on out towards the rim.
+  const tunnelAt = (ang: number, dir: number): void => {
+    const t = tunnel();
+    t.position.set(Math.cos(ang) * RR, G, Math.sin(ang) * RR);
+    t.rotation.y = Math.atan2(Math.cos(ang) * dir, Math.sin(ang) * dir);
+    group.add(t);
+  };
+  tunnelAt(M0, 1);
+  tunnelAt(M1, -1);
   const trainGlow = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xfff0c0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
   const train = makeTrain(trainGlow);
   train.visible = false;
   group.add(train);
   let tDir = 1;
-  let tX = 0;
+  let tA = B0;
   let tWait = new URLSearchParams(location.search).has('train') ? 0.2 : 5;
   let tRun = false;
   animated.push((_t, dt) => {
@@ -1038,25 +1055,25 @@ export function buildTown(): Town {
       if (tWait <= 0) {
         tRun = true;
         tDir = -tDir;
-        tX = -tDir * 2.05;
-        train.rotation.y = tDir > 0 ? 0 : Math.PI;
+        tA = tDir > 0 ? B0 : B1;
         emit('train');
       }
     } else {
-      tX += tDir * dt * 0.36;
-      if (tX * tDir > 2.05) {
+      tA += (tDir * dt * 0.36) / RR;
+      if ((tDir > 0 && tA > B1) || (tDir < 0 && tA < B0)) {
         tRun = false;
         tWait = 14 + Math.random() * 14;
       }
     }
-    train.visible = tRun && Math.abs(tX) < END;
-    train.position.set(tX, G + 0.016, TZ);
+    train.visible = tRun && tA > M0 && tA < M1;
+    train.position.set(Math.cos(tA) * RR, G + 0.016, Math.sin(tA) * RR);
+    train.rotation.y = Math.atan2(-Math.cos(tA) * tDir, -Math.sin(tA) * tDir);
   });
 
-  // The road hugs the front rim of the globe, so no drift, tree or house is ever in its way.
+  // The road hugs the front-right rim of the globe, so no drift, tree or house is ever in its way.
   const ROAD = 3.0;
-  const A0 = THREE.MathUtils.degToRad(28);
-  const A1 = THREE.MathUtils.degToRad(132);
+  const A0 = THREE.MathUtils.degToRad(12);
+  const A1 = THREE.MathUtils.degToRad(86);
   const roadGeo = new THREE.RingGeometry(ROAD - 0.17, ROAD + 0.17, 72, 1, -A1, A1 - A0).rotateX(-Math.PI / 2);
   place(new THREE.Mesh(roadGeo, std(0xaab3c4, { roughness: 0.9 })), 0, 0, 0.006);
   for (const dr of [-0.2, 0.2]) {
@@ -1118,7 +1135,7 @@ export function buildTown(): Town {
     [-0.4, 2.15],
     [1.35, 2.15],
   ];
-  for (const deg of [45, 72, 100, 122]) lampSpots.push([Math.cos((deg * Math.PI) / 180) * 2.72, Math.sin((deg * Math.PI) / 180) * 2.72]);
+  for (const d of [28, 50, 72]) lampSpots.push([Math.cos((d * Math.PI) / 180) * 2.72, Math.sin((d * Math.PI) / 180) * 2.72]);
   for (const [x, z] of lampSpots) {
     const l = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.36, 6), std(0x2a2f3a));
@@ -1141,8 +1158,7 @@ export function buildTown(): Town {
   const keepClear = (x: number, z: number): boolean => {
     const rho = Math.hypot(x, z);
     const ang = Math.atan2(z, x);
-    if (ang > THREE.MathUtils.degToRad(14) && ang < THREE.MathUtils.degToRad(146) && rho > 2.4) return true; // the road and its verge
-    if (Math.abs(z - TZ) < 0.42 && Math.abs(x) < 2.5) return true; // the railway and its tunnels
+    if (ang > deg(0) && ang < deg(178) && rho > 2.4) return true; // the road, the railway and their tunnels along the front rim
     const rx = x - skiO.x;
     const rz = z - skiO.y;
     const along = rx * skiDir.x + rz * skiDir.y;
@@ -1154,10 +1170,10 @@ export function buildTown(): Town {
       [1.2, -1.3, 0.8],
       [-0.45, -1.65, 0.6],
       [-1.95, -1.7, 0.4],
+      [-1.75, 1.55, 0.5],
+      [-1.2, 2.1, 0.35],
       [1.95, 0.85, 0.85],
       [2.45, -0.5, 0.95],
-      [-2.15, 1.5, 0.55],
-      [-1.65, 1.95, 0.35],
     ] as const)
       if (Math.hypot(x - ax, z - az) < ar) return true;
     return false;
