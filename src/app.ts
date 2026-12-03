@@ -396,6 +396,12 @@ const INFO: Record<string, Info> = {
     h: 0.8,
     zoom: 0.6,
   },
+  paradiset: {
+    title: 'Paradiset',
+    text: 'The town’s swimming and adventure pool, in the middle of town. It opened as a swimming and sports hall in 1971 and got its adventure pool in 1992. The “Magic Eye” water slide, about 180 metres long, was added in 2004.',
+    h: 0.5,
+    zoom: 0.55,
+  },
   church: {
     title: 'Örnsköldsviks kyrka',
     text: 'The town church, designed by the architect Gustaf Améen and taken into use in 1910.',

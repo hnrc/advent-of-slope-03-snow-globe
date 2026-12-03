@@ -714,6 +714,89 @@ function tunnel(): THREE.Group {
   return g;
 }
 
+// Paradiset, the town's swimming and adventure pool: an orange-and-white hall with a teal sign, a round
+// white tower with a glass top, and a big red-and-yellow spiral water slide on stilts.
+function paradiset(): THREE.Group {
+  const g = new THREE.Group();
+  const white = std(0xebebe6);
+  const lower = block(1.0, 0.26, 0.5, '#c8642c', 6, 2, 61, 0.6);
+  lower.position.set(0.2, 0.13, 0);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.12, 0.5), [white, white, snowMat, white, white, white]);
+  strip.position.set(0.2, 0.32, 0);
+  const wing = block(0.34, 0.52, 0.46, '#e9e9e4', 2, 3, 63, 0.35);
+  wing.position.set(-0.28, 0.26, -0.02);
+  g.add(lower, strip, wing);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 80;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#f4f4f0';
+  x.fillRect(0, 0, 512, 80);
+  x.fillStyle = '#12929a';
+  x.beginPath();
+  x.arc(52, 40, 26, 0, 7);
+  x.fill();
+  x.strokeStyle = '#f4f4f0';
+  x.lineWidth = 5;
+  x.beginPath();
+  x.arc(52, 40, 12, 0.5, 5.2);
+  x.stroke();
+  x.fillStyle = '#12929a';
+  x.font = '700 50px system-ui, sans-serif';
+  x.textBaseline = 'middle';
+  x.fillText('Paradiset', 96, 42);
+  const signTex = new THREE.CanvasTexture(c);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  signTex.anisotropy = 8;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.103), std(0xffffff, { map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.18 }));
+  sign.position.set(0.36, 0.32, 0.252);
+  g.add(sign);
+
+  const concrete = std(0xe4e4de);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.14, 0.32, 18), concrete);
+  tower.position.set(-0.3, 0.68, -0.02);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.1, 18), std(0x9fc4e8, { emissive: 0xffc27a, emissiveIntensity: 0.4, roughness: 0.2 }));
+  glass.position.set(-0.3, 0.9, -0.02);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.03, 18), snowMat);
+  cap.position.set(-0.3, 0.965, -0.02);
+  const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 10), std(0xcfd2d6));
+  vent.position.set(0.58, 0.44, -0.12);
+  g.add(tower, glass, cap, vent);
+
+  // The slide: a tube that winds three times round a vertical axis, yellow with a red edge.
+  const cx = -0.8;
+  const cz = 0.12;
+  const turns = 2.4;
+  const pts: THREE.Vector3[] = [new THREE.Vector3(-0.4, 0.74, -0.02)];
+  const N = 90;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    const a = t * turns * Math.PI * 2;
+    pts.push(new THREE.Vector3(cx + Math.cos(a) * 0.36, 0.74 - t * 0.62, cz + Math.sin(a) * 0.36));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const RAD = 10;
+  const tube = new THREE.TubeGeometry(curve, 240, 0.045, RAD, false);
+  const cols = new Float32Array(tube.attributes.position!.count * 3);
+  const yellow = new THREE.Color(0xf2b320);
+  const red = new THREE.Color(0xd8362a);
+  for (let i = 0; i < tube.attributes.position!.count; i++) {
+    const j = i % (RAD + 1);
+    (j >= 2 && j <= 6 ? yellow : red).toArray(cols, i * 3);
+  }
+  tube.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.add(new THREE.Mesh(tube, std(0xffffff, { vertexColors: true, roughness: 0.45 })));
+  const stilts: THREE.BufferGeometry[] = [];
+  for (let k = 0.04; k < 1; k += 0.07) {
+    const p = curve.getPoint(k);
+    stilts.push(new THREE.CylinderGeometry(0.011, 0.011, p.y, 6).translate(p.x, p.y / 2, p.z));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(stilts)!, std(0x6c7480)));
+  addHit(g, 1.9, 1.0, 0.8, -0.25, 0.5, 0.05);
+  return g;
+}
+
 export interface Town {
   group: THREE.Group;
   update(t: number, dt: number): void;
@@ -792,17 +875,22 @@ export function buildTown(): Town {
   hroof.position.set(1.2, G + 1.92, -1.62);
   group.add(hroof);
 
+  // Paradiset, the pool and its slide, at the right edge.
+  const pool = place(paradiset(), 2.0, 1.3, 0.0, 0.0);
+  pool.scale.setScalar(0.56);
+  pool.userData.landmark = 'paradiset';
+
   // Hägglunds Arena, the hockey temple.
-  const arenaObj = place(arena(), 2.45, -0.5, 0.0, -0.12);
+  const arenaObj = place(arena(), 2.4, 0.5, 0.0, -0.08);
   arenaObj.scale.setScalar(0.78);
   arenaObj.userData.landmark = 'arena';
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
   const qm = std(0x7d848d);
-  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.3), [qm, qm, snowMat, qm, qm, qm]), 1.95, 0.85, 0.035);
+  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.3), [qm, qm, snowMat, qm, qm, qm]), 1.95, -0.8, 0.035);
   for (const [z, cab, ph] of [
-    [0.5, 0x2f7d4f, 0],
-    [1.2, 0x2a6bb8, 2.1],
+    [-1.15, 0x2f7d4f, 0],
+    [-0.45, 0x2a6bb8, 2.1],
   ] as const) {
     const c = crane(cab);
     place(c.group, 1.95, z, 0.07).userData.landmark = 'cranes';
@@ -1172,8 +1260,9 @@ export function buildTown(): Town {
       [-1.95, -1.7, 0.4],
       [-1.75, 1.55, 0.5],
       [-1.2, 2.1, 0.35],
-      [1.95, 0.85, 0.85],
-      [2.45, -0.5, 0.95],
+      [1.95, -0.8, 0.85],
+      [2.4, 0.5, 0.95],
+      [2.0, 1.3, 0.85],
     ] as const)
       if (Math.hypot(x - ax, z - az) < ar) return true;
     return false;
