@@ -1096,25 +1096,25 @@ export function buildTown(): Town {
   hroof.position.set(1.2, G + 1.92, -1.62);
   group.add(hroof);
 
-  // Paradiset, the pool and its slide, at the right edge.
-  const pool = place(paradiset(), 1.75, 0.85, 0.0, -0.55);
-  pool.scale.setScalar(0.85);
+  // Paradiset, the pool and its slide, on the right: it doesn't need the water.
+  const pool = place(paradiset(), 1.95, -0.85, 0.0, -1.2);
+  pool.scale.setScalar(0.95);
   pool.userData.landmark = 'paradiset';
 
   // Hägglunds Arena, the hockey temple.
-  const arenaObj = place(arena(), 2.2, -0.15, 0.0, -0.3);
-  arenaObj.scale.setScalar(0.66);
+  const arenaObj = place(arena(), 2.3, 0.4, 0.0, -0.25);
+  arenaObj.scale.setScalar(0.6);
   arenaObj.userData.landmark = 'arena';
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
   const qm = std(0x7d848d);
-  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.3), [qm, qm, snowMat, qm, qm, qm]), 1.95, -0.8, 0.035);
+  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.3), [qm, qm, snowMat, qm, qm, qm]), 1.5, 1.0, 0.035);
   for (const [z, cab, ph] of [
-    [-1.15, 0x2f7d4f, 0],
-    [-0.45, 0x2a6bb8, 2.1],
+    [0.62, 0x2f7d4f, 0],
+    [1.38, 0x2a6bb8, 2.1],
   ] as const) {
     const c = crane(cab);
-    place(c.group, 1.95, z, 0.07).userData.landmark = 'cranes';
+    place(c.group, 1.5, z, 0.07).userData.landmark = 'cranes';
     addHit(c.group, 0.5, 1.7, 0.5, 0, 0.85, 0);
     animated.push((t) => {
       c.boom.rotation.y = Math.PI + 0.3 * Math.sin(t * 0.22 + ph);
@@ -1487,9 +1487,9 @@ export function buildTown(): Town {
       [-1.75, 1.55, 0.5],
       [-1.0, 2.15, 0.75],
       [-0.65, 0.45, 0.3],
-      [1.95, -0.8, 0.85],
-      [2.2, -0.15, 0.8],
-      [1.75, 0.85, 1.2],
+      [1.95, -0.85, 1.1],
+      [2.3, 0.4, 0.75],
+      [1.5, 1.0, 0.85],
     ] as const)
       if (Math.hypot(x - ax, z - az) < ar) return true;
     return false;
