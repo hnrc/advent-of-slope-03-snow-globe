@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Sound } from './audio';
-import { buildTown, dotTexture, G, landmarkOf, R, rng } from './town';
+import { makeSleigh } from './sleigh';
+import { buildTown, dotTexture, G, landmarkOf, R, rng, xmasU } from './town';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -267,7 +268,7 @@ function plaqueTexture(): THREE.CanvasTexture {
   x.font = '700 72px Georgia, serif';
   x.fillText('ÖRNSKÖLDSVIK', 384, 70);
   x.font = '400 italic 30px Georgia, serif';
-  x.fillText('Norrland · 63°17′N', 384, 125);
+  x.fillText('God Jul · 63°17′N', 384, 125);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -282,6 +283,56 @@ const plaque = new THREE.Mesh(
 plaque.position.set(0, BASE_Y + 0.4 * SH, 3.34 * S);
 plaque.rotation.x = -0.06;
 stand.add(plaque);
+
+// A holly garland round the base, with berries and four big red bows.
+{
+  const ringY = BASE_Y + 0.74 * SH;
+  const ringR = 3.33 * S;
+  const rl = rng(808);
+  const leaves = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshStandardMaterial({ roughness: 0.8 }), 190);
+  const berries = new THREE.InstancedMesh(new THREE.SphereGeometry(0.034, 8, 6), new THREE.MeshStandardMaterial({ color: 0xd8282f, roughness: 0.35 }), 54);
+  const mt = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const tint = new THREE.Color();
+  for (let i = 0; i < 190; i++) {
+    const a = (i / 190) * Math.PI * 2;
+    const rr = ringR + (rl() - 0.5) * 0.05;
+    e.set((rl() - 0.5) * 1.2, -a + (rl() - 0.5) * 0.9, (rl() - 0.5) * 1.2);
+    q.setFromEuler(e);
+    mt.compose(new THREE.Vector3(Math.cos(a) * rr, ringY + (rl() - 0.5) * 0.09, Math.sin(a) * rr), q, new THREE.Vector3(0.1 + rl() * 0.04, 0.026, 0.045));
+    leaves.setMatrixAt(i, mt);
+    leaves.setColorAt(i, tint.setHSL(0.33 + (rl() - 0.5) * 0.05, 0.6, 0.2 + rl() * 0.14));
+  }
+  for (let i = 0; i < 54; i++) {
+    const a = (Math.floor(i / 3) / 18) * Math.PI * 2 + 0.17 + (i % 3) * 0.035;
+    mt.makeTranslation(Math.cos(a) * (ringR + 0.05), ringY + 0.035 + (i % 3) * 0.012, Math.sin(a) * (ringR + 0.05));
+    berries.setMatrixAt(i, mt);
+  }
+  stand.add(leaves, berries);
+  const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xc8202a, roughness: 0.4 });
+  for (const deg of [58, 122, 238, 302]) {
+    const a = THREE.MathUtils.degToRad(deg) - Math.PI / 2;
+    const bow = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), ribbonMat);
+      loop.scale.set(1.15, 0.7, 0.45);
+      loop.position.set(sx * 0.2, 0.04, 0);
+      loop.rotation.z = sx * 0.35;
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.025), ribbonMat);
+      tail.position.set(sx * 0.1, -0.22, 0);
+      tail.rotation.z = sx * 0.28;
+      bow.add(loop, tail);
+    }
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), ribbonMat);
+    knot.scale.z = 0.8;
+    bow.add(knot);
+    bow.position.set(Math.cos(a + Math.PI / 2) * (ringR + 0.1), ringY + 0.03, Math.sin(a + Math.PI / 2) * (ringR + 0.1));
+    bow.rotation.y = Math.PI / 2 - (a + Math.PI / 2);
+    bow.scale.setScalar(0.85);
+    stand.add(bow);
+  }
+}
 
 const shadow = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -455,6 +506,10 @@ function pick(clientX: number, clientY: number): string | null {
   for (const h of hits) if (landmarkOf(h.object)) return landmarkOf(h.object);
   return null;
 }
+
+// ---- Santa's sleigh crosses the sky now and then.
+const sleigh = makeSleigh();
+globe.add(sleigh.group, sleigh.trail);
 
 // ---- Haze: in a blizzard the sky inside the glass whitens.
 const haze = new THREE.Mesh(
@@ -680,6 +735,7 @@ el.style.cursor = 'grab';
 
 function autoShake(): void {
   interacted = true;
+  sleigh.summon();
   shakeT = 0;
   town.jump();
 }
@@ -735,6 +791,7 @@ function resize(): void {
   const dW = needW / 2 / (Math.tan(vf) * camera.aspect);
   const d = Math.max(dH, dW);
   unitsPerPx = (2 * d * Math.tan(vf)) / h;
+  xmasU.scale.value = renderer.domElement.height / (2 * Math.tan(vf));
   camBase.set(0, look.y + 0.35 * d, d);
   camera.position.copy(camBase);
   camera.lookAt(look);
@@ -859,6 +916,10 @@ const frame = (): void => {
   snow = THREE.MathUtils.clamp(snow, 0, 1);
   town.setSnow(snow);
   town.setWind(Math.min(1.5, wf) * (0.5 + 0.5 * Math.sin(time * 0.31) * Math.sin(time * 0.77 + 1)));
+  xmasU.t.value = time;
+  xmasU.night.value = night;
+  sleigh.update(dt, time);
+  if (sleigh.active && Math.random() < dt * 5) sound.event('bell');
   town.setNight(night);
   town.update(time, dt);
   stepFlakes(time, dt);

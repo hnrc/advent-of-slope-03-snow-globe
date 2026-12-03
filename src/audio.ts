@@ -8,7 +8,25 @@ export interface SoundState {
   night: number; // 0 day, 1 night
 }
 
-const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51]; // C major pentatonic, two octaves
+// Carols in the public domain, in C major, written as [note, beats]. 'R' is a rest.
+const SEMI: Record<string, number> = { C: -9, D: -7, E: -5, F: -4, G: -2, A: 0, B: 2 };
+const freqOf = (name: string, shift: number): number => 440 * 2 ** ((SEMI[name[0]!]! + (Number(name[1]) - 4 + shift) * 12) / 12);
+const song = (beat: number, shift: number, notes: string): { beat: number; shift: number; notes: Array<[string, number]> } => ({
+  beat,
+  shift,
+  notes: notes.split(' ').map((n): [string, number] => {
+    const [name, b] = n.split(':');
+    return [name!, Number(b)];
+  }),
+});
+const SONGS = [
+  // Jingle Bells
+  song(0.4, 1, 'E4:1 E4:1 E4:2 E4:1 E4:1 E4:2 E4:1 G4:1 C4:1.5 D4:.5 E4:4 F4:1 F4:1 F4:1.5 F4:.5 F4:1 E4:1 E4:1 E4:.5 E4:.5 E4:1 D4:1 D4:1 E4:1 D4:2 G4:2 E4:1 E4:1 E4:2 E4:1 E4:1 E4:2 E4:1 G4:1 C4:1.5 D4:.5 E4:4 F4:1 F4:1 F4:1 F4:1 F4:1 E4:1 E4:1 E4:.5 E4:.5 G4:1 G4:1 F4:1 D4:1 C4:4'),
+  // We Wish You a Merry Christmas
+  song(0.42, 0, 'G4:1 C5:1 C5:.5 D5:.5 C5:.5 B4:.5 A4:1 A4:1 A4:1 D5:1 D5:.5 E5:.5 D5:.5 C5:.5 B4:1 G4:1 G4:1 E5:1 E5:.5 F5:.5 E5:.5 D5:.5 C5:1 A4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:3'),
+  // Silent Night
+  song(0.62, 0, 'G4:1.5 A4:.5 G4:1 E4:3 G4:1.5 A4:.5 G4:1 E4:3 D5:2 D5:1 B4:3 C5:2 C5:1 G4:3 A4:2 A4:1 C5:1.5 B4:.5 A4:1 G4:1.5 A4:.5 G4:1 E4:3 A4:2 A4:1 C5:1.5 B4:.5 A4:1 G4:1.5 A4:.5 G4:1 E4:3 D5:2 D5:1 F5:1.5 D5:.5 B4:1 C5:3 E5:3 C5:1.5 G4:.5 E4:1 G4:1.5 F4:.5 D4:1 C4:3'),
+];
 
 export class Sound {
   on = false;
@@ -22,7 +40,8 @@ export class Sound {
   private skateGain!: GainNode;
   private skateFilter!: BiquadFilterNode;
   private nextNote = 0;
-  private noteIdx = 3;
+  private songIdx = Math.floor(Math.random() * 3);
+  private pos = 0;
   private flip = 0;
 
   async toggle(): Promise<boolean> {
@@ -212,6 +231,12 @@ export class Sound {
         }
         break;
       }
+      case 'bell': {
+        const f = 2500 + Math.random() * 2400;
+        this.ping(f, 0.45, 0.012 + Math.random() * 0.01, 0);
+        this.burst('highpass', 6500, 1, 0.06, 0.025);
+        break;
+      }
       case 'weather':
         this.sweep(300, 1400, 1.2, 0.09, 0.7);
         break;
@@ -240,14 +265,18 @@ export class Sound {
     }
     // Sparkles of glass snow while the water is moving.
     if (Math.random() < dt * s.energy * 26) this.ping(2300 + Math.random() * 3200, 0.25, 0.012 + Math.random() * 0.018, 0);
-    // A music box that plays a slow, wandering tune. It hushes while the globe is being thrown about.
-    if (now > this.nextNote) {
+    // A music box that plays the carols one after another. It hushes while the globe is being thrown about.
+    if (now >= this.nextNote) {
       const calm = 1 - Math.min(1, s.energy * 0.7);
-      this.nextNote = now + (s.night > 0.5 ? 0.78 : 0.6) * (Math.random() < 0.15 ? 2 : 1);
-      if (Math.random() < 0.72) {
-        const step = Math.random() < 0.5 ? 1 : Math.random() < 0.5 ? -1 : Math.random() < 0.5 ? 2 : -2;
-        this.noteIdx = Math.min(SCALE.length - 1, Math.max(0, this.noteIdx + step));
-        this.ping(SCALE[this.noteIdx]!, 1.8, 0.05 * (0.3 + 0.7 * calm), 0);
+      const sg = SONGS[this.songIdx]!;
+      const [name, beats] = sg.notes[this.pos]!;
+      if (name !== 'R') this.ping(freqOf(name, sg.shift), Math.min(2.6, 0.8 + beats * sg.beat * 0.9), 0.062 * (0.3 + 0.7 * calm), 0);
+      this.nextNote = Math.max(now, this.nextNote) + beats * sg.beat;
+      this.pos++;
+      if (this.pos >= sg.notes.length) {
+        this.pos = 0;
+        this.songIdx = (this.songIdx + 1) % SONGS.length;
+        this.nextNote += 3.5;
       }
     }
   }

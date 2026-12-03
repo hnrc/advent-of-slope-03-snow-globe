@@ -3,64 +3,77 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Snow globe: Örnsköldsvik</title>
-    <meta name="description" content="A snow globe of Örnsköldsvik that you can shake: the colourful Utsikten tower, the ski jump, the frozen bay and a lot of snow." />
+    <title>God Jul! A Christmas snow globe of Örnsköldsvik</title>
+    <meta name="description" content="A Christmas snow globe of Örnsköldsvik that you can shake: a decorated tree, the colourful Ting1 tower, the ski jump, the frozen bay, carols, and Santa's sleigh in the sky." />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Snow globe: Örnsköldsvik" />
-    <meta property="og:description" content="A snow globe of Örnsköldsvik that you can shake: the colourful Utsikten tower, the ski jump, the frozen bay and a lot of snow." />
+    <meta property="og:title" content="God Jul! A Christmas snow globe of Örnsköldsvik" />
+    <meta property="og:description" content="A Christmas snow globe of Örnsköldsvik that you can shake: a decorated tree, the colourful Ting1 tower, the ski jump, the frozen bay, carols, and Santa's sleigh in the sky." />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; }
       body {
-        background: radial-gradient(ellipse at 50% 38%, #3a4f8c 0%, #1c2650 48%, #0b1028 100%);
+        background: radial-gradient(ellipse at 50% 38%, #2f6f55 0%, #17433a 46%, #071a14 100%);
         font-family: Georgia, 'Times New Roman', serif;
-        color: #f6ecd6;
+        color: #fbf0d8;
         touch-action: none;
         user-select: none;
         -webkit-user-select: none;
       }
+      #bgsnow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       #app { position: fixed; inset: 0; }
       #app canvas { display: block; width: 100%; height: 100%; }
-      #info {
-        position: fixed; left: 1rem; top: 0.8rem; font-size: 0.95rem; letter-spacing: 0.04em;
-        opacity: 0.85; pointer-events: none;
-      }
+      #lights { position: fixed; left: 0; top: 0; pointer-events: none; overflow: visible; }
+      #lights .b ellipse { animation: tw 2.6s ease-in-out infinite; filter: drop-shadow(0 0 5px currentColor); }
+      #lights .c1 ellipse { animation-delay: -0.65s; }
+      #lights .c2 ellipse { animation-delay: -1.3s; }
+      #lights .c3 ellipse { animation-delay: -1.95s; }
+      @keyframes tw { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { #lights .b ellipse { animation: none; } }
+      #title { position: fixed; left: 1rem; top: 3.3rem; pointer-events: none; display: flex; flex-direction: column; gap: 0.1rem; }
+      #god { font: italic 700 1.9rem Georgia, serif; color: #ffd98a; text-shadow: 0 2px 0 #8e1620, 0 0 14px rgba(255, 190, 90, 0.45); letter-spacing: 0.02em; }
+      #countdown { font-size: 0.95rem; color: #ffe9c0; opacity: 0.95; }
+      #title span { text-shadow: 0 1px 3px rgba(5, 25, 18, 0.95), 0 0 10px rgba(5, 25, 18, 0.7); }
+      #info { font-size: 0.85rem; letter-spacing: 0.04em; opacity: 0.75; margin-top: 0.25rem; }
       #hint {
         position: fixed; left: 1rem; bottom: 0.8rem; max-width: 15rem; font-size: 0.9rem;
-        letter-spacing: 0.03em; opacity: 0.75; pointer-events: none;
+        letter-spacing: 0.03em; opacity: 0.8; pointer-events: none;
       }
       #bar {
         position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem;
         justify-content: flex-end; align-items: center; max-width: calc(100vw - 2rem);
       }
       #bar button {
-        padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid #e8c77a;
-        background: rgba(30, 44, 92, 0.92); color: #f6ecd6; font: 700 0.95rem Georgia, serif;
+        padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid #f0cf86;
+        background: rgba(18, 72, 50, 0.94); color: #fbf0d8; font: 700 0.95rem Georgia, serif;
         letter-spacing: 0.04em; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
       }
-      #bar button:hover { background: #2a3d7c; }
-      #bar button.active { background: #4a6a3c; }
+      #bar button:hover { background: #1f6a49; }
+      #bar button.active { background: #f0cf86; color: #5b1017; }
       #bar button.hidden { display: none; }
-      #bar #shake { background: rgba(184, 35, 47, 0.95); }
+      #bar #weather::before { content: '❄ '; }
+      #bar #sound::before { content: '♪ '; }
+      #bar #shake::before { content: '🎄 '; }
+      #bar #shake { background: rgba(176, 28, 40, 0.97); }
       #bar #shake:hover { background: #cf2a38; }
       #bar #shake:active { transform: scale(0.96); }
       #clock { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px;
-        border: 1px solid #e8c77a; background: rgba(30, 44, 92, 0.92); font-size: 0.9rem; }
-      #time { width: 8.5rem; accent-color: #e8c77a; }
-      #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 1.1rem; letter-spacing: 0.05em; opacity: 0.8; pointer-events: none; }
+        border: 1px solid #f0cf86; background: rgba(18, 72, 50, 0.94); font-size: 0.9rem; }
+      #time { width: 8.5rem; accent-color: #f0cf86; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 1.1rem; letter-spacing: 0.05em; opacity: 0.85; pointer-events: none; }
       #card {
-        position: fixed; left: 1rem; top: 3.2rem; width: min(19rem, calc(100vw - 2rem)); box-sizing: border-box;
-        padding: 0.9rem 1.1rem 1rem; border-radius: 0.7rem; border: 1px solid #e8c77a;
-        background: rgba(18, 26, 62, 0.92); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        position: fixed; left: 1rem; top: 9.2rem; width: min(19rem, calc(100vw - 2rem)); box-sizing: border-box; overflow: hidden;
+        padding: 1.2rem 1.1rem 1rem; border-radius: 0.7rem; border: 1px solid #f0cf86;
+        background: rgba(14, 50, 38, 0.94); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
         opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.3s, transform 0.3s;
       }
+      #card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 7px; background: repeating-linear-gradient(135deg, #c8202a 0 8px, #fbf0d8 8px 16px); }
       #card.open { opacity: 1; transform: none; pointer-events: auto; }
-      #card h2 { margin: 0 1.6rem 0.4rem 0; font-size: 1.1rem; color: #f2d58c; }
+      #card h2 { margin: 0 1.6rem 0.4rem 0; font-size: 1.1rem; color: #ffd98a; }
       #card p { margin: 0; font-size: 0.92rem; line-height: 1.45; }
-      #card-close { position: absolute; top: 0.3rem; right: 0.45rem; background: none; border: 0; color: #f6ecd6; font-size: 1.5rem; cursor: pointer; line-height: 1; }
-      @media (max-width: 640px) { #hint { display: none; } #card { top: auto; bottom: 4.6rem; } }
+      #card-close { position: absolute; top: 0.5rem; right: 0.45rem; background: none; border: 0; color: #fbf0d8; font-size: 1.5rem; cursor: pointer; line-height: 1; }
+      @media (max-width: 640px) { #hint { display: none; } #card { top: auto; bottom: 4.6rem; } #god { font-size: 1.5rem; } }
     </style>
     <script type="module" src="./src/badge.ts"></script>
     <script type="module" src="./src/main.ts"></script>
@@ -68,9 +81,11 @@
   <body>
     <!-- day: the day of December this was made for, 1 to 24. name: the title of that day. -->
     <advent-badge day="3" name="Snow globe"></advent-badge>
+    <canvas id="bgsnow" aria-hidden="true"></canvas>
     <main id="app"></main>
+    <svg id="lights" aria-hidden="true"></svg>
     <div id="loading">Shaking the snow globe…</div>
-    <div id="info"></div>
+    <div id="title"><span id="god">God Jul!</span><span id="countdown"></span><span id="info"></span></div>
     <div id="card" role="dialog" aria-live="polite"><button id="card-close" type="button" aria-label="Close">×</button><h2 id="card-title"></h2><p id="card-text"></p></div>
     <div id="bar">
       <label id="clock" title="Time of day in Örnsköldsvik">🌗 <input id="time" type="range" min="0" max="24" step="0.05" value="12" aria-label="Time of day" /></label>

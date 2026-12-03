@@ -23,6 +23,115 @@ const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterial
 
 const snowMat = std(0xf4f7ff, { roughness: 0.95 });
 export const nightU = { value: 0 };
+
+// Twinkling coloured bulbs: tiny points with their own phase, glowing a little more at night.
+export const xmasU = { t: { value: 0 }, scale: { value: 1000 }, night: { value: 0 } };
+const BULB_COLORS = [0xff3b30, 0xffc23a, 0x35d06a, 0x3aa0ff, 0xffffff];
+const bulbMat = new THREE.ShaderMaterial({
+  uniforms: xmasU,
+  transparent: true,
+  depthWrite: false,
+  vertexShader: `attribute float phase; attribute vec3 aColor; varying vec3 vC; varying float vA;
+    uniform float t; uniform float scale; uniform float night;
+    void main() {
+      vC = aColor;
+      float tw = 0.5 + 0.5 * sin(t * 2.3 + phase * 6.2831);
+      vA = 0.55 + 0.45 * tw;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = (0.055 + 0.05 * night) * scale / -mv.z * (0.85 + 0.35 * tw);
+    }`,
+  fragmentShader: `varying vec3 vC; varying float vA; uniform float night;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      if (d > 0.5) discard;
+      float core = smoothstep(0.5, 0.15, d);
+      vec3 c = mix(vC, vec3(1.0), smoothstep(0.22, 0.0, d) * 0.55);
+      gl_FragColor = vec4(c * (0.85 + 0.6 * night) * vA, core * (0.7 + 0.3 * night));
+    }`,
+});
+function bulbs(pts: THREE.Vector3[], seed: number): THREE.Points {
+  const r = rng(seed);
+  const pos = new Float32Array(pts.length * 3);
+  const col = new Float32Array(pts.length * 3);
+  const ph = new Float32Array(pts.length);
+  const c = new THREE.Color();
+  pts.forEach((p, i) => {
+    pos.set([p.x, p.y, p.z], i * 3);
+    c.setHex(BULB_COLORS[Math.floor(r() * BULB_COLORS.length)]!);
+    col.set([c.r, c.g, c.b], i * 3);
+    ph[i] = r();
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('phase', new THREE.BufferAttribute(ph, 1));
+  const p = new THREE.Points(g, bulbMat);
+  p.frustumCulled = false;
+  p.raycast = () => {};
+  return p;
+}
+
+// Candy-cane stripes for the lamp posts.
+const candyMat = (() => {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 64;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#f6f0e6';
+  x.fillRect(0, 0, 32, 64);
+  x.fillStyle = '#c8202a';
+  for (let i = -2; i < 6; i++) {
+    x.beginPath();
+    x.moveTo(0, i * 16);
+    x.lineTo(32, i * 16 - 16);
+    x.lineTo(32, i * 16 - 6);
+    x.lineTo(0, i * 16 + 10);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 3);
+  return std(0xffffff, { map: t, roughness: 0.4 });
+})();
+
+function santaHat(r: number): THREE.Group {
+  const g = new THREE.Group();
+  const white = std(0xf6f2ea, { roughness: 1 });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(r, r * 2.6, 12), std(0xc8202a));
+  cone.position.set(0, r * 1.2, -r * 0.35);
+  cone.rotation.x = -0.4;
+  const brim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.96, r * 0.28, 8, 18).rotateX(Math.PI / 2), white);
+  brim.position.y = r * 0.05;
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(r * 0.32, 10, 8), white);
+  pom.position.set(0, r * 1.95, -r * 1.2);
+  g.add(cone, brim, pom);
+  return g;
+}
+
+// A five-pointed star that glows, crossed with itself so it shows from every side.
+function xmasStar(size: number): THREE.Group {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 ? 0.45 : 1;
+    if (i) sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    else sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.35, bevelEnabled: false }).translate(0, 0, -0.175);
+  const m = std(0xffd34a, { emissive: 0xffb81c, roughness: 0.4 });
+  m.emissiveIntensity = 1.3;
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(geo, m);
+  const b = new THREE.Mesh(geo, m);
+  b.rotation.y = Math.PI / 2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture(0.2), color: 0xffc860, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.setScalar(3.2);
+  g.add(a, b, glow);
+  g.scale.setScalar(size);
+  return g;
+}
 const roofSnow: THREE.Mesh[] = [];
 
 export function landmarkOf(o: THREE.Object3D | null): string | null {
@@ -147,6 +256,18 @@ function house(w: number, h: number, d: number, wall: string, cols: number, rows
     g.add(slab);
     roofSnow.push(slab);
   }
+  // A wreath with a red bow on the front, and a string of lights under the eaves.
+  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.02, 8, 20), std(0x1f7a3a));
+  wreath.position.set(0, Math.max(0.2, h * 0.42), d / 2 + 0.012);
+  const bow = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), std(0xd8282f));
+  bow.position.set(0, wreath.position.y - 0.055, d / 2 + 0.03);
+  g.add(wreath, bow);
+  const eave: THREE.Vector3[] = [];
+  for (let i = 0; i <= 6; i++) {
+    const u = i / 6;
+    eave.push(new THREE.Vector3((u - 0.5) * (w - 0.06), h - 0.025 - 0.035 * Math.sin(Math.PI * u), d / 2 + 0.02));
+  }
+  g.add(bulbs(eave, Math.round(w * 977 + h * 311)));
   const chH = rh * 0.6 + 0.1;
   const chim = new THREE.Mesh(new THREE.BoxGeometry(0.05, chH, 0.05), std(0x5a4a44));
   chim.position.set(w * 0.2, h + chH / 2, d * 0.15);
@@ -228,6 +349,18 @@ function utsikten(): THREE.Group {
       }
     }
   }
+  const star = xmasStar(0.075);
+  star.position.set(0, top + 0.32 + 0.06, 0);
+  g.add(star);
+  const edge: THREE.Vector3[] = [];
+  for (let i = 0; i < 28; i++) {
+    const u = (i / 28) * 4;
+    const side = Math.floor(u);
+    const f = u - side;
+    const a = -0.455 + f * 0.91;
+    edge.push(side === 0 ? new THREE.Vector3(a, top + 0.03, 0.455) : side === 1 ? new THREE.Vector3(0.455, top + 0.03, -a) : side === 2 ? new THREE.Vector3(-a, top + 0.03, -0.455) : new THREE.Vector3(-0.455, top + 0.03, a));
+  }
+  g.add(bulbs(edge, 17));
   g.scale.setScalar(1.12);
   return g;
 }
@@ -797,6 +930,84 @@ function paradiset(): THREE.Group {
   return g;
 }
 
+// The big decorated Christmas tree with its star, tinsel, baubles, lights and a pile of presents.
+function christmasTree(): THREE.Group {
+  const g = new THREE.Group();
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(colored(new THREE.CylinderGeometry(0.05, 0.07, 0.3, 8).translate(0, 0.15, 0), 0x4a3524));
+  for (let i = 0; i < 5; i++) {
+    const r = 0.58 - i * 0.1;
+    const y = 0.22 + i * 0.28;
+    parts.push(colored(new THREE.ConeGeometry(r, 0.52, 14).translate(0, y + 0.26, 0), 0x1f7d3c));
+    const sh = 0.3;
+    parts.push(colored(new THREE.ConeGeometry(r * 0.6 * 1.06, sh, 14).translate(0, y + 0.52 - sh / 2 + 0.005, 0), 0xf3f7ff));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
+  const top = 0.22 + 4 * 0.28 + 0.52;
+  const star = xmasStar(0.13);
+  star.position.y = top + 0.08;
+  g.add(star);
+  const radiusAt = (y: number): number => 0.58 * Math.max(0, 1 - (y - 0.22) / (top - 0.22)) + 0.04;
+
+  // Gold tinsel spiralling down.
+  const pts: THREE.Vector3[] = [];
+  for (let k = 0; k <= 160; k++) {
+    const t = k / 160;
+    const y = 0.32 + t * (top - 0.5);
+    const a = t * Math.PI * 2 * 3.4;
+    pts.push(new THREE.Vector3(Math.cos(a) * (radiusAt(y) + 0.015), y, Math.sin(a) * (radiusAt(y) + 0.015)));
+  }
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 300, 0.014, 5, false), std(0xe8b84a, { emissive: 0x7a5a10, roughness: 0.35 })));
+
+  // Baubles.
+  const rb = rng(55);
+  const cols = [0xd8282f, 0xe8b84a, 0x2b62c8, 0xf6f2ea, 0xb83fb0];
+  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.04, 12, 10), new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.55 }), 26);
+  const mm = new THREE.Matrix4();
+  const cc = new THREE.Color();
+  for (let i = 0; i < 26; i++) {
+    const y = 0.34 + rb() * (top - 0.7);
+    const a = rb() * 6.283;
+    const rr = radiusAt(y) + 0.02;
+    mm.makeTranslation(Math.cos(a) * rr, y - 0.03, Math.sin(a) * rr);
+    balls.setMatrixAt(i, mm);
+    balls.setColorAt(i, cc.setHex(cols[i % cols.length]!));
+  }
+  g.add(balls);
+
+  // Lights.
+  const lp: THREE.Vector3[] = [];
+  for (let k = 0; k < 34; k++) {
+    const t = k / 34;
+    const y = 0.3 + t * (top - 0.45);
+    const a = t * Math.PI * 2 * 2.6 + 1;
+    lp.push(new THREE.Vector3(Math.cos(a) * (radiusAt(y) + 0.045), y, Math.sin(a) * (radiusAt(y) + 0.045)));
+  }
+  g.add(bulbs(lp, 91));
+
+  // Presents.
+  const ribbon = std(0xe8b84a, { roughness: 0.4 });
+  for (const [x, z, w, h, c, rot] of [
+    [0.62, 0.12, 0.2, 0.15, 0xd8282f, 0.3],
+    [0.42, 0.46, 0.16, 0.2, 0x2b62c8, -0.4],
+    [0.7, -0.2, 0.13, 0.11, 0x2f9a58, 0.8],
+    [0.1, 0.62, 0.18, 0.13, 0xf6f2ea, 0.1],
+  ] as const) {
+    const gift = new THREE.Group();
+    gift.add(new THREE.Mesh(new THREE.BoxGeometry(w, h, w), std(c)));
+    const r1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.01, h + 0.01, 0.025), ribbon);
+    const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, h + 0.01, w + 0.01), ribbon);
+    const top1 = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), ribbon);
+    top1.position.y = h / 2 + 0.01;
+    gift.add(r1, r2, top1);
+    gift.position.set(x, h / 2, z);
+    gift.rotation.y = rot;
+    g.add(gift);
+  }
+  g.userData.top = top;
+  return g;
+}
+
 export interface Town {
   group: THREE.Group;
   update(t: number, dt: number): void;
@@ -936,8 +1147,8 @@ export function buildTown(): Town {
     legs.position.y = 0.04;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), std(0xf0c9a5));
     head.position.set(0, 0.22, 0.012);
-    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(i % 2 ? 0xd8282f : 0x1d2438));
-    hat.position.set(0, 0.226, 0.012);
+    const hat = santaHat(0.034);
+    hat.position.set(0, 0.236, 0.012);
     sk.add(body, legs, head, hat);
     {
       const stick = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.15, 0.011), std(0x9b6b3a));
@@ -1091,7 +1302,12 @@ export function buildTown(): Town {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 14).rotateX(Math.PI / 2), std(0xd8282f));
   scarf.position.y = 0.245;
   sm.add(carrot, scarf);
-  place(sm, -1.2, 2.1, 0.0, 0.7);
+  place(sm, -0.65, 0.45, 0.0, 0.7);
+  const sHat = santaHat(0.055);
+  sHat.position.set(0, 0.32, 0.005);
+  sm.add(sHat);
+  const xtree = place(christmasTree(), -1.0, 2.15, 0.0, 0.4);
+  xtree.scale.setScalar(0.8);
 
 
   // ---- The church, a water tower, a railway that runs through two tunnels, a road with cars, chimney smoke.
@@ -1226,7 +1442,7 @@ export function buildTown(): Town {
   for (const d of [28, 50, 72]) lampSpots.push([Math.cos((d * Math.PI) / 180) * 2.72, Math.sin((d * Math.PI) / 180) * 2.72]);
   for (const [x, z] of lampSpots) {
     const l = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.36, 6), std(0x2a2f3a));
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.36, 10), candyMat);
     pole.position.y = 0.18;
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }));
     bulb.position.y = 0.38;
@@ -1259,7 +1475,8 @@ export function buildTown(): Town {
       [-0.45, -1.65, 0.6],
       [-1.95, -1.7, 0.4],
       [-1.75, 1.55, 0.5],
-      [-1.2, 2.1, 0.35],
+      [-1.0, 2.15, 0.75],
+      [-0.65, 0.45, 0.3],
       [1.95, -0.8, 0.85],
       [2.4, 0.5, 0.95],
       [2.0, 1.3, 0.85],
@@ -1270,6 +1487,7 @@ export function buildTown(): Town {
   const rt = rng(99);
   const m = new THREE.Matrix4();
   const col = new THREE.Color();
+  const treeBulbs: THREE.Vector3[] = [];
   let placed = 0;
   for (let tries = 0; tries < 6000 && placed < 90; tries++) {
     const ang = rt() * Math.PI * 2;
@@ -1280,11 +1498,21 @@ export function buildTown(): Town {
     const s0 = (0.5 + rt() * 0.55) * (rad > 2.8 ? 1.05 : 0.85);
     m.compose(new THREE.Vector3(x, G, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rt() * 6), new THREE.Vector3(s0, s0 * (0.9 + rt() * 0.3), s0));
     spruce.setMatrixAt(placed, m);
+    if (placed < 22) {
+      for (let b = 0; b < 9; b++) {
+        const t = b / 8;
+        const yy = 0.35 + t * 0.95;
+        const aa = t * 5.5 + placed;
+        const rr = (0.42 * (1 - (yy - 0.25) / 1.4) + 0.05) * s0;
+        treeBulbs.push(new THREE.Vector3(x + Math.cos(aa) * rr, G + yy * s0 * 1.0, z + Math.sin(aa) * rr));
+      }
+    }
     col.setScalar(0.8 + rt() * 0.3);
     spruce.setColorAt(placed, col);
     placed++;
   }
   spruce.count = placed;
+  group.add(bulbs(treeBulbs, 33));
   group.add(spruce);
 
   group.traverse((o) => {
