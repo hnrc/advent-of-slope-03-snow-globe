@@ -1038,7 +1038,7 @@ export function buildTown(): Town {
   const ground = new THREE.Mesh(new THREE.CylinderGeometry(GROUND + 0.05, GROUND + 0.05, 0.1, 96), snowMat);
   ground.position.y = G - 0.05;
   group.add(ground);
-  const hillGeo = new THREE.SphereGeometry(1, 32, 16);
+  const hillGeo = new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); // a dome: nothing hangs below the snow
   const hills: Array<{ m: THREE.Mesh; sy: number }> = [];
   for (const [x, z, sx, sy, sz] of [
     [-3.15, -0.25, 0.4, 0.22, 0.5],
@@ -1046,9 +1046,19 @@ export function buildTown(): Town {
     [0.5, -3.05, 0.9, 0.22, 0.4],
     [-2.6, -2.0, 0.55, 0.25, 0.55],
   ] as const) {
+    // Keep every drift inside the rim: if it reaches past the glass, slide it inwards.
+    let cx = x;
+    let cz = z;
+    let far = 0;
+    for (let a = 0; a < 32; a++) far = Math.max(far, Math.hypot(cx + Math.cos((a / 32) * 6.283) * sx, cz + Math.sin((a / 32) * 6.283) * sz));
+    if (far > GROUND - 0.08) {
+      const k = (Math.hypot(cx, cz) - (far - (GROUND - 0.08))) / Math.hypot(cx, cz);
+      cx *= k;
+      cz *= k;
+    }
     const h = new THREE.Mesh(hillGeo, snowMat);
     h.scale.set(sx, sy, sz);
-    h.position.set(x, G, z);
+    h.position.set(cx, G, cz);
     group.add(h);
     hills.push({ m: h, sy });
   }
@@ -1494,8 +1504,8 @@ export function buildTown(): Town {
     const rad = 2.2 + Math.sqrt(rt()) * 1.0;
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad;
-    if (rad > GROUND - 0.15 || keepClear(x, z)) continue;
     const s0 = (0.5 + rt() * 0.55) * (rad > 2.8 ? 1.05 : 0.85);
+    if (rad > GROUND - 0.12 - 0.46 * s0 || keepClear(x, z)) continue;
     m.compose(new THREE.Vector3(x, G, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rt() * 6), new THREE.Vector3(s0, s0 * (0.9 + rt() * 0.3), s0));
     spruce.setMatrixAt(placed, m);
     if (placed < 22) {
