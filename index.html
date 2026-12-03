@@ -49,7 +49,18 @@
       #clock { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px;
         border: 1px solid #e8c77a; background: rgba(30, 44, 92, 0.92); font-size: 0.9rem; }
       #time { width: 8.5rem; accent-color: #e8c77a; }
-      @media (max-width: 640px) { #hint { display: none; } }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 1.1rem; letter-spacing: 0.05em; opacity: 0.8; pointer-events: none; }
+      #card {
+        position: fixed; left: 1rem; top: 3.2rem; width: min(19rem, calc(100vw - 2rem)); box-sizing: border-box;
+        padding: 0.9rem 1.1rem 1rem; border-radius: 0.7rem; border: 1px solid #e8c77a;
+        background: rgba(18, 26, 62, 0.92); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.3s, transform 0.3s;
+      }
+      #card.open { opacity: 1; transform: none; pointer-events: auto; }
+      #card h2 { margin: 0 1.6rem 0.4rem 0; font-size: 1.1rem; color: #f2d58c; }
+      #card p { margin: 0; font-size: 0.92rem; line-height: 1.45; }
+      #card-close { position: absolute; top: 0.3rem; right: 0.45rem; background: none; border: 0; color: #f6ecd6; font-size: 1.5rem; cursor: pointer; line-height: 1; }
+      @media (max-width: 640px) { #hint { display: none; } #card { top: auto; bottom: 4.6rem; } }
     </style>
     <script type="module" src="./src/badge.ts"></script>
     <script type="module" src="./src/main.ts"></script>
@@ -58,7 +69,9 @@
     <!-- day: the day of December this was made for, 1 to 24. name: the title of that day. -->
     <advent-badge day="3" name="Snow globe"></advent-badge>
     <main id="app"></main>
+    <div id="loading">Shaking the snow globe…</div>
     <div id="info"></div>
+    <div id="card" role="dialog" aria-live="polite"><button id="card-close" type="button" aria-label="Close">×</button><h2 id="card-title"></h2><p id="card-text"></p></div>
     <div id="bar">
       <label id="clock" title="Time of day in Örnsköldsvik">🌗 <input id="time" type="range" min="0" max="24" step="0.05" value="12" aria-label="Time of day" /></label>
       <button id="now" type="button" class="hidden">Now</button>
@@ -66,6 +79,6 @@
       <button id="sound" type="button" title="Sound">Sound off</button>
       <button id="shake" type="button">Shake it</button>
     </div>
-    <div id="hint">Grab the globe and throw it around · or press space</div>
+    <div id="hint">Tap a building to learn about it · grab the globe and throw it around · or press space</div>
   </body>
 </html>

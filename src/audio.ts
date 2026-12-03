@@ -35,6 +35,11 @@ export class Sound {
     return this.on;
   }
 
+  setHidden(hidden: boolean): void {
+    if (!this.ctx || !this.on) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume());
+  }
+
   private init(): void {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new Ctor();
@@ -185,6 +190,28 @@ export class Sound {
         this.burst('bandpass', 2200, 3, 0.035, 0.12);
         this.burst('lowpass', 400, 1, 0.05, 0.06);
         break;
+      case 'train': {
+        this.sweep(90, 240, 3.2, 0.07, 0.8);
+        for (const f of [196, 247]) {
+          const ctx = this.ctx!;
+          const t = ctx.currentTime;
+          const o = ctx.createOscillator();
+          o.type = 'sawtooth';
+          o.frequency.value = f;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 700;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.035, t + 0.08);
+          g.gain.setValueAtTime(0.035, t + 0.55);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+          o.connect(lp).connect(g).connect(this.master);
+          o.start(t);
+          o.stop(t + 1);
+        }
+        break;
+      }
       case 'weather':
         this.sweep(300, 1400, 1.2, 0.09, 0.7);
         break;

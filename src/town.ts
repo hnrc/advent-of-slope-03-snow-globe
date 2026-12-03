@@ -22,6 +22,19 @@ const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterial
 
 const snowMat = std(0xf4f7ff, { roughness: 0.95 });
 export const nightU = { value: 0 };
+const roofSnow: THREE.Mesh[] = [];
+
+export function landmarkOf(o: THREE.Object3D | null): string | null {
+  for (let n: THREE.Object3D | null = o; n; n = n.parent) if (typeof n.userData.landmark === 'string') return n.userData.landmark;
+  return null;
+}
+
+function addHit(parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number): void {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
+  m.position.set(x, y, z);
+  m.userData.hitbox = true;
+  parent.add(m);
+}
 
 // Windows switch on one by one as it gets dark: the emissive map stores a per-window threshold in its red channel.
 function patchLit(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
@@ -131,7 +144,13 @@ function house(w: number, h: number, d: number, wall: string, cols: number, rows
     slab.position.set((s * w) / 4, h + rh / 2 + 0.02, 0);
     slab.rotation.z = -s * alpha;
     g.add(slab);
+    roofSnow.push(slab);
   }
+  const chH = rh * 0.6 + 0.1;
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.05, chH, 0.05), std(0x5a4a44));
+  chim.position.set(w * 0.2, h + chH / 2, d * 0.15);
+  g.add(chim);
+  g.userData.chimney = new THREE.Vector3(w * 0.2, h + chH, d * 0.15);
   return g;
 }
 
@@ -579,12 +598,104 @@ function spruceGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
+
+// The town church: grey stone nave with a snow-covered roof, a tower and a green copper spire.
+function church(): THREE.Group {
+  const g = new THREE.Group();
+  const nave = block(0.62, 0.28, 0.3, '#b9b2a4', 6, 1, 41, 0.5);
+  nave.position.y = 0.14;
+  const roof = new THREE.Mesh(prismGeo, snowMat);
+  const rh = 0.17;
+  const sy = rh / 1.5;
+  roof.rotation.y = Math.PI / 2;
+  roof.scale.set((0.32 / 1.732) * 1.05, sy, 0.64);
+  roof.position.y = 0.28 + 0.5 * sy;
+  const tower = block(0.13, 0.62, 0.13, '#b9b2a4', 1, 4, 42, 0.5);
+  tower.position.set(-0.36, 0.31, 0);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 4).rotateY(Math.PI / 4), std(0x5f9e8a));
+  spire.position.set(-0.36, 0.62 + 0.16, 0);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.1, 4).rotateY(Math.PI / 4), snowMat);
+  tip.scale.setScalar(0.55);
+  tip.position.set(-0.36, 0.62 + 0.27, 0);
+  g.add(nave, roof, tower, spire, tip);
+  addHit(g, 0.8, 0.9, 0.4, -0.15, 0.45, 0);
+  return g;
+}
+
+// A concrete water tower with the tank on top, like the one on the hill in your photo.
+function waterTower(): THREE.Group {
+  const g = new THREE.Group();
+  const concrete = std(0xd8d8d2);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.085, 0.95, 14), concrete);
+  col.position.y = 0.475;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.065, 0.12, 16), concrete);
+  neck.position.y = 1.0;
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.17, 16), concrete);
+  tank.position.y = 1.145;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.03, 16), std(0x3a4658));
+  band.position.y = 1.15;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.08, 16), snowMat);
+  cap.position.y = 1.275;
+  g.add(col, neck, tank, band, cap);
+  return g;
+}
+
+function makeTrain(glowMat: THREE.SpriteMaterial): THREE.Group {
+  const g = new THREE.Group();
+  const loco = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.085), std(0xb0302a, { roughness: 0.5 }));
+  loco.position.set(0.21, 0.06, 0);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.07), std(0x2a2f3a));
+  cab.position.set(0.24, 0.125, 0);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.02, 0.05), new THREE.MeshBasicMaterial({ color: 0xfff0c0 }));
+  lamp.position.set(0.312, 0.07, 0);
+  const glow = new THREE.Sprite(glowMat);
+  glow.scale.setScalar(0.16);
+  glow.position.set(0.33, 0.07, 0);
+  g.add(loco, cab, lamp, glow);
+  for (const [x, c] of [
+    [-0.0, 0x3b6f9a],
+    [-0.21, 0x4a5058],
+  ] as const) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.1, 0.085), std(c, { roughness: 0.55 }));
+    w.position.set(x, 0.06, 0);
+    const wr = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.012, 0.085), snowMat);
+    wr.position.set(x, 0.116, 0);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.03, 0.088), new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
+    win.position.set(x, 0.075, 0);
+    g.add(w, wr, win);
+  }
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.085), snowMat);
+  roofL.position.set(0.21, 0.116, 0);
+  g.add(roofL);
+  return g;
+}
+
+function makeCar(color: number, glowMat: THREE.SpriteMaterial): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.08), std(color, { roughness: 0.4 }));
+  body.position.y = 0.035;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.04, 0.07), std(0x1f2a3c, { roughness: 0.3 }));
+  cabin.position.set(-0.012, 0.08, 0);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.01, 0.075), snowMat);
+  cap.position.set(-0.012, 0.105, 0);
+  g.add(body, cabin, cap);
+  for (const z of [-0.025, 0.025]) {
+    const s = new THREE.Sprite(glowMat);
+    s.scale.setScalar(0.1);
+    s.position.set(0.085, 0.04, z);
+    g.add(s);
+  }
+  return g;
+}
+
 export interface Town {
   group: THREE.Group;
   update(t: number, dt: number): void;
   setNight(n: number): void;
   jump(): void;
   setListener(fn: (name: string) => void): void;
+  setSnow(level: number): void;
+  setWind(w: number): void;
 }
 
 export function buildTown(): Town {
@@ -593,6 +704,8 @@ export function buildTown(): Town {
   let listener: (name: string) => void = () => {};
   const emit = (name: string): void => listener(name);
   const glows: THREE.Sprite[] = [];
+  const chimneys: THREE.Vector3[] = [];
+  let windVal = 0;
   let fireBase = 2.0;
   const place = (o: THREE.Object3D, x: number, z: number, y = 0, rot = 0) => {
     o.position.set(x, G + y, z);
@@ -606,6 +719,7 @@ export function buildTown(): Town {
   ground.position.y = G - 0.05;
   group.add(ground);
   const hillGeo = new THREE.SphereGeometry(1, 32, 16);
+  const hills: Array<{ m: THREE.Mesh; sy: number }> = [];
   for (const [x, z, sx, sy, sz] of [
     [-0.7, -0.9, 1.15, 0.3, 1.05],
     [-1.7, -1.0, 0.9, 0.35, 0.8],
@@ -618,11 +732,14 @@ export function buildTown(): Town {
     h.scale.set(sx, sy, sz);
     h.position.set(x, G, z);
     group.add(h);
+    hills.push({ m: h, sy });
   }
 
   // Landmarks.
-  place(utsikten(), -0.75, -0.95, 0.08, 0.35);
+  place(utsikten(), -0.75, -0.95, 0.08, 0.35).userData.landmark = 'ting1';
   const ski = place(skiTower(), -1.75, 0.2, 0, -0.75);
+  ski.userData.landmark = 'ski';
+  addHit(ski, 2.0, 2.7, 0.6, 0.55, 1.3, 0);
   const jumper = makeJumper(ski, emit);
   animated.push((_t, dt) => jumper.update(dt));
 
@@ -634,9 +751,15 @@ export function buildTown(): Town {
     const w = 0.4;
     const hs = house(w, h, 0.55, wall[i % wall.length]!, 2, Math.round(h / 0.22), 30 + i);
     place(hs, 0.3 + i * 0.47, -0.45 + (i % 2) * 0.03, 0.01);
+    chimneys.push(hs.position.clone().add(hs.userData.chimney as THREE.Vector3));
   }
-  place(house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.5, -1.15);
-  place(house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 1.1, -1.12);
+  for (const [hs, hx, hz] of [
+    [house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.5, -1.15],
+    [house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 1.1, -1.12],
+  ] as const) {
+    place(hs, hx, hz);
+    chimneys.push(hs.position.clone().add(hs.userData.chimney as THREE.Vector3));
+  }
   const hotel = block(0.58, 1.9, 0.5, '#dfe5ea', 3, 9, 88, 0.5);
   hotel.position.y = 0.95;
   place(hotel, 1.35, -1.6, 0.95);
@@ -647,6 +770,7 @@ export function buildTown(): Town {
   // Hägglunds Arena, the hockey temple.
   const arenaObj = place(arena(), 1.85, 1.0, 0.0, -0.1);
   arenaObj.scale.setScalar(0.78);
+  arenaObj.userData.landmark = 'arena';
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
   const qm = std(0x7d848d);
@@ -656,12 +780,14 @@ export function buildTown(): Town {
     [-0.1, 0x2a6bb8, 2.1],
   ] as const) {
     const c = crane(cab);
-    place(c.group, 2.1, z, 0.07);
+    place(c.group, 2.1, z, 0.07).userData.landmark = 'cranes';
+    addHit(c.group, 0.5, 1.7, 0.5, 0, 0.85, 0);
     animated.push((t) => {
       c.boom.rotation.y = Math.PI + 0.3 * Math.sin(t * 0.22 + ph);
     });
   }
   place(ship(), 1.42, 1.0, 0.02, Math.PI / 2);
+
 
   // The frozen bay.
   const ice = new THREE.Vector3(0.55, G, 0.98);
@@ -854,14 +980,109 @@ export function buildTown(): Town {
   sm.add(carrot, scarf);
   place(sm, -1.0, 0.95, 0.0, 0.7);
 
+
+  // ---- The church, a water tower, a railway that runs through two tunnels, a road with cars, chimney smoke.
+  place(church(), -0.35, -1.62, 0.0, 0.1).userData.landmark = 'church';
+  place(waterTower(), -1.7, -1.25, 0.0);
+
+  const TZ = -2.0;
+  const LIM = 1.12;
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.014, 0.14), std(0x9aa3b2));
+  place(bed, 0, TZ, 0.007);
+  for (const dz of [-0.045, 0.045]) place(new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.012, 0.012), std(0x4a4f58, { metalness: 0.5, roughness: 0.4 })), 0, TZ + dz, 0.02);
+  const sleepers: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 60; i++) sleepers.push(new THREE.BoxGeometry(0.022, 0.01, 0.13).translate(-1.45 + i * 0.05, 0, 0));
+  place(new THREE.Mesh(mergeGeometries(sleepers)!, std(0x5b4636)), 0, TZ, 0.017);
+  for (const sx of [-1, 1]) {
+    const t = new THREE.Mesh(hillGeo, snowMat);
+    t.scale.set(0.4, 0.27, 0.4);
+    t.position.set(sx * LIM, G, TZ);
+    group.add(t);
+  }
+  const trainGlow = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xfff0c0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
+  const train = makeTrain(trainGlow);
+  train.visible = false;
+  group.add(train);
+  let tDir = 1;
+  let tX = 0;
+  let tWait = 5;
+  let tRun = false;
+  animated.push((_t, dt) => {
+    if (!tRun) {
+      tWait -= dt;
+      if (tWait <= 0) {
+        tRun = true;
+        tDir = -tDir;
+        tX = -tDir * LIM;
+        train.visible = true;
+        train.rotation.y = tDir > 0 ? 0 : Math.PI;
+        emit('train');
+      }
+    } else {
+      tX += tDir * dt * 0.34;
+      if (tX * tDir > LIM) {
+        tRun = false;
+        tWait = 14 + Math.random() * 14;
+        train.visible = false;
+      }
+    }
+    train.position.set(tX, G + 0.016, TZ);
+  });
+
+  place(new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.008, 0.2), std(0xb8c0cf)), 0, 2.16, 0.004);
+  const carGlow = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const cars = (
+    [
+      [-0.9, 1, 0xd8282f, 0.3],
+      [0.3, 1, 0x2b62c8, 0.26],
+      [0.9, -1, 0xf0b92b, 0.28],
+    ] as const
+  ).map(([x0, dir, color, sp]) => {
+    const c = makeCar(color, carGlow);
+    c.rotation.y = dir > 0 ? 0 : Math.PI;
+    group.add(c);
+    return { c, x: x0 as number, dir: dir as number, sp };
+  });
+  animated.push((_t, dt) => {
+    for (const k of cars) {
+      k.x += k.dir * k.sp * dt;
+      if (Math.abs(k.x) > LIM) k.x = -k.dir * LIM;
+      k.c.scale.setScalar(Math.max(0.02, Math.min(1, (LIM - Math.abs(k.x)) / 0.18)));
+      k.c.position.set(k.x, G + 0.008, k.dir > 0 ? 2.12 : 2.2);
+    }
+  });
+
+  const SM = 14;
+  const smokePos = new Float32Array(chimneys.length * SM * 3);
+  const smokeAge = new Float32Array(chimneys.length * SM).map((_v, i) => (i % SM) / SM);
+  const smokeGeo = new THREE.BufferGeometry();
+  smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+  smokeGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 5);
+  const smoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ map: dotTexture(0.25), color: 0xd5dbe8, size: 0.11, transparent: true, opacity: 0.5, depthWrite: false }));
+  group.add(smoke);
+  animated.push((t, dt) => {
+    chimneys.forEach((c, ci) => {
+      for (let j = 0; j < SM; j++) {
+        const i = ci * SM + j;
+        let a = smokeAge[i]! + dt / 4.5;
+        if (a > 1) a -= 1;
+        smokeAge[i] = a;
+        smokePos[i * 3] = c.x + (0.04 + 0.28 * windVal) * a * a * 1.6 + Math.sin(t * 0.8 + i) * 0.015 * a;
+        smokePos[i * 3 + 1] = G + c.y + 0.02 + a * 0.55;
+        smokePos[i * 3 + 2] = c.z + Math.cos(t * 0.7 + i * 1.3) * 0.015 * a;
+      }
+    });
+    smokeGeo.attributes.position!.needsUpdate = true;
+  });
+
   // Street lamps with a warm glow.
   const glowMat = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xffc27a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   for (const [x, z] of [
     [-0.45, 0.65],
     [1.45, 0.2],
-    [0.35, 2.05],
+    [0.35, 1.95],
     [2.2, 1.5],
-    [-0.85, 1.95],
+    [-0.85, 1.88],
     [1.0, -0.05],
   ] as const) {
     const l = new THREE.Group();
@@ -891,6 +1112,8 @@ export function buildTown(): Town {
     [2.1, -0.45, 0.95],
     [0.5, -1.15, 0.4],
   ];
+  for (let x = -1.3; x <= 1.4; x += 0.5) avoid.push([x, -2.0, 0.42]);
+  avoid.push([-0.35, -1.62, 0.5], [-1.7, -1.25, 0.4]);
   const rt = rng(99);
   const m = new THREE.Matrix4();
   const col = new THREE.Color();
@@ -933,6 +1156,15 @@ export function buildTown(): Town {
       for (const g of glows) g.scale.setScalar(0.28 + 0.2 * n);
       (iceMesh.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.28 + 0.4 * n;
       fireBase = 2.0 + 1.4 * n;
+      carGlow.opacity = 0.1 + 0.7 * n;
+      trainGlow.opacity = 0.15 + 0.7 * n;
+    },
+    setSnow(l) {
+      for (const m of roofSnow) m.scale.y = 0.5 + 3.5 * l;
+      for (const h of hills) h.m.scale.y = h.sy * (0.75 + 0.5 * l);
+    },
+    setWind(w) {
+      windVal = w;
     },
     jump: () => jumper.trigger(),
     setListener(fn) {
