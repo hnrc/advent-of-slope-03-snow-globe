@@ -17,7 +17,7 @@ app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-const look = new THREE.Vector3(0, -0.15, 0);
+const look = new THREE.Vector3(0, (R + (G - 1.18 * 1.15)) / 2 - 0.35, 0);
 
 // The rig is the whole object you hold: glass, town and wooden base move together.
 const rig = new THREE.Group();
@@ -25,19 +25,21 @@ const globe = new THREE.Group();
 const stand = new THREE.Group();
 rig.add(stand, globe);
 scene.add(rig);
-const BASE_Y = G - 1.18;
+const S = R / 3; // the wooden base grows with the glass
+const SH = 1.15;
+const BASE_Y = G - 1.18 * SH;
 
 // ---- Light: a low winter sun behind the town, cold sky fill, warm lamps.
 const hemi = new THREE.HemisphereLight(0xaec4ff, 0x6f7aa8, 1.25);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffc48a, 3.2);
-sun.position.set(-4, 2.4, -3);
+sun.position.set(-5, 3, -3.7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
-sun.shadow.camera.left = sun.shadow.camera.bottom = -3.4;
-sun.shadow.camera.right = sun.shadow.camera.top = 3.4;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -4.1;
+sun.shadow.camera.right = sun.shadow.camera.top = 4.1;
 sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 14;
+sun.shadow.camera.far = 18;
 sun.shadow.bias = -0.0008;
 sun.shadow.normalBias = 0.02;
 globe.add(sun);
@@ -229,14 +231,14 @@ const woodTex = (() => {
 })();
 const profile = [
   [0, BASE_Y],
-  [3.38, BASE_Y],
-  [3.42, BASE_Y + 0.08],
-  [3.36, BASE_Y + 0.3],
-  [3.34, BASE_Y + 0.7],
-  [3.1, BASE_Y + 0.92],
-  [2.95, BASE_Y + 1.0],
-  [2.74, G - 0.07],
-  [2.0, G - 0.07],
+  [3.38 * S, BASE_Y],
+  [3.42 * S, BASE_Y + 0.08 * SH],
+  [3.36 * S, BASE_Y + 0.3 * SH],
+  [3.34 * S, BASE_Y + 0.7 * SH],
+  [3.1 * S, BASE_Y + 0.92 * SH],
+  [2.95 * S, BASE_Y + 1.0 * SH],
+  [2.74 * S, G - 0.07],
+  [2.0 * S, G - 0.07],
 ].map(([a, b]) => new THREE.Vector2(a, b));
 const base = new THREE.Mesh(
   new THREE.LatheGeometry(profile, 96),
@@ -272,12 +274,12 @@ function plaqueTexture(): THREE.CanvasTexture {
   return t;
 }
 const plaque = new THREE.Mesh(
-  new THREE.BoxGeometry(1.9, 0.4, 0.05),
+  new THREE.BoxGeometry(1.9 * SH, 0.4 * SH, 0.05),
   [0x8a6a2c, 0x8a6a2c, 0x8a6a2c, 0x8a6a2c, new THREE.MeshStandardMaterial({ map: plaqueTexture(), metalness: 0.6, roughness: 0.35, envMap: env }), 0x8a6a2c].map((m) =>
     m instanceof THREE.Material ? m : new THREE.MeshStandardMaterial({ color: m, metalness: 0.7, roughness: 0.4 }),
   ),
 );
-plaque.position.set(0, BASE_Y + 0.4, 3.34 - 0.0);
+plaque.position.set(0, BASE_Y + 0.4 * SH, 3.34 * S);
 plaque.rotation.x = -0.06;
 stand.add(plaque);
 
@@ -285,7 +287,7 @@ const shadow = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ map: dotTexture(), color: 0x050818, transparent: true, opacity: 0.55, depthWrite: false }),
 );
-shadow.scale.set(11, 1, 7);
+shadow.scale.set(11 * S, 1, 7 * S);
 shadow.position.set(0, BASE_Y - 0.01, 0.2);
 scene.add(shadow);
 
@@ -457,7 +459,7 @@ haze.renderOrder = 4;
 globe.add(haze);
 
 // ---- Snow: flakes live in the globe, with a little physics.
-const N = coarse ? 1800 : 3200;
+const N = coarse ? 2600 : 4600;
 const pos = new Float32Array(N * 3);
 const vel = new Float32Array(N * 3);
 const seed = new Float32Array(N);
@@ -721,8 +723,8 @@ function resize(): void {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   const vf = THREE.MathUtils.degToRad(camera.fov) / 2;
-  const needH = 6.7; // globe and base
-  const needW = 6.8;
+  const needH = (R - BASE_Y) * 1.2; // globe and base
+  const needW = 3.4 * S * 2 * 0.99;
   const dH = needH / 2 / Math.tan(vf);
   const dW = needW / 2 / (Math.tan(vf) * camera.aspect);
   const d = Math.max(dH, dW);
@@ -776,7 +778,7 @@ const frame = (): void => {
   rig.position.set(body.x, body.y, 0);
   rig.rotation.z = THREE.MathUtils.clamp(-body.vx * 0.045, -0.3, 0.3);
   rig.rotation.x = THREE.MathUtils.clamp(-body.vy * 0.02, -0.15, 0.15);
-  shadow.scale.set(11 * (1 - Math.min(0.35, body.y * 0.18)), 1, 7 * (1 - Math.min(0.35, body.y * 0.18)));
+  shadow.scale.set(11 * S * (1 - Math.min(0.35, body.y * 0.18)), 1, 7 * S * (1 - Math.min(0.35, body.y * 0.18)));
   (shadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - Math.min(0.5, body.y * 0.3));
   shadow.position.x = body.x * 0.85;
 
@@ -811,7 +813,7 @@ const frame = (): void => {
   if (fo && focusName) {
     const info = INFO[focusName]!;
     focusPt.set(0, G + info.h, Math.hypot(fo.position.x, fo.position.z));
-    camFocus.copy(focusPt).addScaledVector(camBase.clone().sub(focusPt), info.zoom);
+    camFocus.copy(focusPt).addScaledVector(camBase.clone().sub(focusPt), info.zoom * 0.8);
   }
   if (focusF > 0.002 && fo) {
     camera.position.lerpVectors(camBase, camFocus, focusF);
@@ -819,6 +821,11 @@ const frame = (): void => {
   } else {
     camera.position.copy(camBase);
     lookNow.copy(look);
+  }
+  if (params.has('top')) {
+    camera.position.set(0, 14, 0.01);
+    camera.up.set(0, 0, -1);
+    lookNow.set(0, G, 0);
   }
   camera.lookAt(lookNow);
 

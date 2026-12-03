@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const R = 3; // radius of the glass
-export const G = -1.55; // height of the snow
+export const R = 4; // radius of the glass
+export const G = -2; // height of the snow
+export const GROUND = Math.sqrt(R * R - G * G); // radius of the snow where it meets the glass
 
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -688,6 +689,31 @@ function makeCar(color: number, glowMat: THREE.SpriteMaterial): THREE.Group {
   return g;
 }
 
+// A rock portal with a snow-covered top and a real arched opening for the railway to run through.
+function tunnel(): THREE.Group {
+  const g = new THREE.Group();
+  const outline: Array<[number, number]> = [[-0.36, 0], [0.36, 0], [0.31, 0.28], [0.19, 0.45], [0, 0.52], [-0.19, 0.45], [-0.31, 0.28]];
+  const outer = new THREE.Shape();
+  outline.forEach(([x, y], i) => (i ? outer.lineTo(x, y) : outer.moveTo(x, y)));
+  const hole = new THREE.Path();
+  hole.moveTo(-0.11, 0);
+  hole.lineTo(-0.11, 0.15);
+  hole.absarc(0, 0.15, 0.11, Math.PI, 0, true);
+  hole.lineTo(0.11, 0);
+  outer.holes.push(hole);
+  const rockGeo = new THREE.ExtrudeGeometry(outer, { depth: 0.8, bevelEnabled: false }).rotateY(Math.PI / 2);
+  const rock = new THREE.Mesh(rockGeo, std(0x6a6f78, { roughness: 0.95 }));
+  const cap = new THREE.Shape();
+  const crescent: Array<[number, number]> = [[-0.385, 0.25], [-0.34, 0.29], [-0.205, 0.465], [0, 0.545], [0.205, 0.465], [0.34, 0.29], [0.385, 0.25], [0.22, 0.34], [0, 0.4], [-0.22, 0.34]];
+  crescent.forEach(([x, y], i) => (i ? cap.lineTo(x, y) : cap.moveTo(x, y)));
+  const snow = new THREE.Mesh(new THREE.ExtrudeGeometry(cap, { depth: 0.86, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-0.03, 0, 0), snowMat);
+  const dark = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0x03050a, side: THREE.DoubleSide }));
+  dark.rotation.y = Math.PI / 2;
+  dark.position.set(0.79, 0.15, 0);
+  g.add(rock, snow, dark);
+  return g;
+}
+
 export interface Town {
   group: THREE.Group;
   update(t: number, dt: number): void;
@@ -714,19 +740,19 @@ export function buildTown(): Town {
     return o;
   };
 
-  // Ground and snowdrifts.
-  const ground = new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.62, 0.1, 96), snowMat);
+  // Ground and snowdrifts. The drifts sit at the rim only: nothing that moves ever crosses one.
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(GROUND + 0.05, GROUND + 0.05, 0.1, 96), snowMat);
   ground.position.y = G - 0.05;
   group.add(ground);
   const hillGeo = new THREE.SphereGeometry(1, 32, 16);
   const hills: Array<{ m: THREE.Mesh; sy: number }> = [];
   for (const [x, z, sx, sy, sz] of [
-    [-0.7, -0.9, 1.15, 0.3, 1.05],
-    [-1.7, -1.0, 0.9, 0.35, 0.8],
-    [1.9, -1.2, 0.8, 0.25, 0.8],
-    [-0.4, 1.9, 0.8, 0.14, 0.6],
-    [-2.0, 0.9, 0.5, 0.2, 0.6],
-    [0.9, -2.0, 0.9, 0.2, 0.5],
+    [-3.05, 0.5, 0.5, 0.24, 0.6],
+    [3.0, -0.1, 0.45, 0.2, 0.55],
+    [-1.4, -2.85, 0.9, 0.28, 0.55],
+    [0.5, -3.05, 0.9, 0.22, 0.4],
+    [-2.6, -2.0, 0.55, 0.25, 0.55],
+    [-2.65, 1.75, 0.5, 0.18, 0.45],
   ] as const) {
     const h = new THREE.Mesh(hillGeo, snowMat);
     h.scale.set(sx, sy, sz);
@@ -736,8 +762,9 @@ export function buildTown(): Town {
   }
 
   // Landmarks.
-  place(utsikten(), -0.75, -0.95, 0.08, 0.35).userData.landmark = 'ting1';
-  const ski = place(skiTower(), -1.75, 0.2, 0, -0.75);
+  place(utsikten(), -1.0, -0.95, 0.08, 0.35).userData.landmark = 'ting1';
+  const SKI_ROT = -1.0;
+  const ski = place(skiTower(), -2.55, -1.0, 0, SKI_ROT);
   ski.userData.landmark = 'ski';
   addHit(ski, 2.0, 2.7, 0.6, 0.55, 1.3, 0);
   const jumper = makeJumper(ski, emit);
@@ -750,49 +777,49 @@ export function buildTown(): Town {
     const h = 0.55 + r() * 0.45;
     const w = 0.4;
     const hs = house(w, h, 0.55, wall[i % wall.length]!, 2, Math.round(h / 0.22), 30 + i);
-    place(hs, 0.3 + i * 0.47, -0.45 + (i % 2) * 0.03, 0.01);
+    place(hs, -0.1 + i * 0.47, -0.5 + (i % 2) * 0.03, 0.01);
     chimneys.push(hs.position.clone().add(hs.userData.chimney as THREE.Vector3));
   }
   for (const [hs, hx, hz] of [
-    [house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.5, -1.15],
-    [house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 1.1, -1.12],
+    [house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.35, -1.15],
+    [house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 0.95, -1.05],
   ] as const) {
     place(hs, hx, hz);
     chimneys.push(hs.position.clone().add(hs.userData.chimney as THREE.Vector3));
   }
   const hotel = block(0.58, 1.9, 0.5, '#dfe5ea', 3, 9, 88, 0.5);
   hotel.position.y = 0.95;
-  place(hotel, 1.35, -1.6, 0.95);
+  place(hotel, 1.2, -1.62, 0.95);
   const hroof = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.54), snowMat);
-  hroof.position.set(1.35, G + 1.92, -1.6);
+  hroof.position.set(1.2, G + 1.92, -1.62);
   group.add(hroof);
 
   // Hägglunds Arena, the hockey temple.
-  const arenaObj = place(arena(), 1.85, 1.0, 0.0, -0.1);
+  const arenaObj = place(arena(), 2.45, -0.5, 0.0, -0.12);
   arenaObj.scale.setScalar(0.78);
   arenaObj.userData.landmark = 'arena';
 
   // The quay with its two harbour cranes, and the old steamer frozen into the bay.
   const qm = std(0x7d848d);
-  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.5), [qm, qm, snowMat, qm, qm, qm]), 2.1, -0.45, 0.035);
+  place(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 1.3), [qm, qm, snowMat, qm, qm, qm]), 1.95, 0.85, 0.035);
   for (const [z, cab, ph] of [
-    [-0.8, 0x2f7d4f, 0],
-    [-0.1, 0x2a6bb8, 2.1],
+    [0.5, 0x2f7d4f, 0],
+    [1.2, 0x2a6bb8, 2.1],
   ] as const) {
     const c = crane(cab);
-    place(c.group, 2.1, z, 0.07).userData.landmark = 'cranes';
+    place(c.group, 1.95, z, 0.07).userData.landmark = 'cranes';
     addHit(c.group, 0.5, 1.7, 0.5, 0, 0.85, 0);
     animated.push((t) => {
       c.boom.rotation.y = Math.PI + 0.3 * Math.sin(t * 0.22 + ph);
     });
   }
-  place(ship(), 1.42, 1.0, 0.02, Math.PI / 2);
+  const ice = new THREE.Vector3(0.5, G, 1.0);
+  place(ship(), ice.x + 0.82, ice.z, 0.02, Math.PI / 2);
 
 
   // The frozen bay.
-  const ice = new THREE.Vector3(0.55, G, 0.98);
   const iceMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.98, 0.98, 0.03, 64),
+    new THREE.CylinderGeometry(1.05, 1.05, 0.03, 64),
     new THREE.MeshPhysicalMaterial({
       color: 0xbfe6f4,
       roughness: 0.14,
@@ -804,11 +831,11 @@ export function buildTown(): Town {
   );
   iceMesh.position.set(ice.x, G + 0.015, ice.z);
   group.add(iceMesh);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.99, 0.035, 8, 64).rotateX(Math.PI / 2), snowMat);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.035, 8, 64).rotateX(Math.PI / 2), snowMat);
   rim.position.set(ice.x, G + 0.03, ice.z);
   group.add(rim);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.035, 0.14), std(0xcaa57a));
-  deck.position.set(0.55, G + 0.03, -0.1);
+  deck.position.set(ice.x, G + 0.03, -0.12);
   group.add(deck);
 
   const skaters: THREE.Group[] = [];
@@ -864,7 +891,7 @@ export function buildTown(): Town {
     const net = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
     net.position.set(0, 0.035, -0.03);
     goal.add(bar, net);
-    goal.position.set(ice.x, G + 0.03, ice.z + dir * 0.82);
+    goal.position.set(ice.x, G + 0.03, ice.z + dir * 0.9);
     goal.rotation.y = dir > 0 ? 0 : Math.PI;
     group.add(goal);
   }
@@ -901,7 +928,7 @@ export function buildTown(): Town {
   });
 
   // Campfire with two people.
-  const fire = new THREE.Vector3(-1.35, G, 1.55);
+  const fire = new THREE.Vector3(-2.15, G, 1.5);
   const log = std(0x4b2f1c);
   for (let i = 0; i < 3; i++) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 6), log);
@@ -978,34 +1005,32 @@ export function buildTown(): Town {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 14).rotateX(Math.PI / 2), std(0xd8282f));
   scarf.position.y = 0.245;
   sm.add(carrot, scarf);
-  place(sm, -1.0, 0.95, 0.0, 0.7);
+  place(sm, -1.65, 1.95, 0.0, 0.7);
 
 
   // ---- The church, a water tower, a railway that runs through two tunnels, a road with cars, chimney smoke.
-  place(church(), -0.35, -1.62, 0.0, 0.1).userData.landmark = 'church';
-  place(waterTower(), -1.7, -1.25, 0.0);
+  place(church(), -0.45, -1.65, 0.0, 0.1).userData.landmark = 'church';
+  place(waterTower(), -1.95, -1.7, 0.0);
 
-  const TZ = -2.0;
-  const LIM = 1.12;
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.014, 0.14), std(0x9aa3b2));
-  place(bed, 0, TZ, 0.007);
-  for (const dz of [-0.045, 0.045]) place(new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.012, 0.012), std(0x4a4f58, { metalness: 0.5, roughness: 0.4 })), 0, TZ + dz, 0.02);
+  // The railway runs straight across the back and disappears into a rock tunnel at each end.
+  const TZ = -2.15;
+  const TUN = 1.5; // where the tunnels begin
+  const END = 1.86; // the train is hidden inside a tunnel beyond this
+  const steelRail = std(0x4a4f58, { metalness: 0.5, roughness: 0.4 });
+  place(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.014, 0.14), std(0x9aa3b2)), 0, TZ, 0.007);
+  for (const dz of [-0.045, 0.045]) place(new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.012, 0.012), steelRail), 0, TZ + dz, 0.02);
   const sleepers: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 60; i++) sleepers.push(new THREE.BoxGeometry(0.022, 0.01, 0.13).translate(-1.45 + i * 0.05, 0, 0));
+  for (let i = 0; i < 90; i++) sleepers.push(new THREE.BoxGeometry(0.022, 0.01, 0.13).translate(-2.22 + i * 0.05, 0, 0));
   place(new THREE.Mesh(mergeGeometries(sleepers)!, std(0x5b4636)), 0, TZ, 0.017);
-  for (const sx of [-1, 1]) {
-    const t = new THREE.Mesh(hillGeo, snowMat);
-    t.scale.set(0.4, 0.27, 0.4);
-    t.position.set(sx * LIM, G, TZ);
-    group.add(t);
-  }
+  place(tunnel(), TUN, TZ, 0, 0);
+  place(tunnel(), -TUN, TZ, 0, Math.PI);
   const trainGlow = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xfff0c0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
   const train = makeTrain(trainGlow);
   train.visible = false;
   group.add(train);
   let tDir = 1;
   let tX = 0;
-  let tWait = 5;
+  let tWait = new URLSearchParams(location.search).has('train') ? 0.2 : 5;
   let tRun = false;
   animated.push((_t, dt) => {
     if (!tRun) {
@@ -1013,42 +1038,52 @@ export function buildTown(): Town {
       if (tWait <= 0) {
         tRun = true;
         tDir = -tDir;
-        tX = -tDir * LIM;
-        train.visible = true;
+        tX = -tDir * 2.05;
         train.rotation.y = tDir > 0 ? 0 : Math.PI;
         emit('train');
       }
     } else {
-      tX += tDir * dt * 0.34;
-      if (tX * tDir > LIM) {
+      tX += tDir * dt * 0.36;
+      if (tX * tDir > 2.05) {
         tRun = false;
         tWait = 14 + Math.random() * 14;
-        train.visible = false;
       }
     }
+    train.visible = tRun && Math.abs(tX) < END;
     train.position.set(tX, G + 0.016, TZ);
   });
 
-  place(new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.008, 0.2), std(0xb8c0cf)), 0, 2.16, 0.004);
+  // The road hugs the front rim of the globe, so no drift, tree or house is ever in its way.
+  const ROAD = 3.0;
+  const A0 = THREE.MathUtils.degToRad(28);
+  const A1 = THREE.MathUtils.degToRad(132);
+  const roadGeo = new THREE.RingGeometry(ROAD - 0.17, ROAD + 0.17, 72, 1, -A1, A1 - A0).rotateX(-Math.PI / 2);
+  place(new THREE.Mesh(roadGeo, std(0xaab3c4, { roughness: 0.9 })), 0, 0, 0.006);
+  for (const dr of [-0.2, 0.2]) {
+    const bank = new THREE.Mesh(new THREE.TorusGeometry(ROAD + dr, 0.035, 6, 64, A1 - A0).rotateZ(-A1).rotateX(-Math.PI / 2), snowMat);
+    bank.scale.y = 0.8;
+    place(bank, 0, 0, 0.01);
+  }
   const carGlow = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const cars = (
     [
-      [-0.9, 1, 0xd8282f, 0.3],
-      [0.3, 1, 0x2b62c8, 0.26],
-      [0.9, -1, 0xf0b92b, 0.28],
+      [0.55, 1, 0xd8282f, 0.3],
+      [1.55, 1, 0x2b62c8, 0.26],
+      [1.2, -1, 0xf0b92b, 0.28],
+      [0.7, -1, 0x2f9a58, 0.24],
     ] as const
-  ).map(([x0, dir, color, sp]) => {
-    const c = makeCar(color, carGlow);
-    c.rotation.y = dir > 0 ? 0 : Math.PI;
-    group.add(c);
-    return { c, x: x0 as number, dir: dir as number, sp };
-  });
+  ).map(([a0, dir, color, sp]) => ({ c: makeCar(color, carGlow), a: a0 as number, dir: dir as number, w: sp / ROAD }));
+  for (const k of cars) group.add(k.c);
   animated.push((_t, dt) => {
     for (const k of cars) {
-      k.x += k.dir * k.sp * dt;
-      if (Math.abs(k.x) > LIM) k.x = -k.dir * LIM;
-      k.c.scale.setScalar(Math.max(0.02, Math.min(1, (LIM - Math.abs(k.x)) / 0.18)));
-      k.c.position.set(k.x, G + 0.008, k.dir > 0 ? 2.12 : 2.2);
+      k.a += k.dir * k.w * dt;
+      if (k.a > A1) k.a = A0;
+      if (k.a < A0) k.a = A1;
+      const lane = k.dir > 0 ? ROAD - 0.075 : ROAD + 0.075;
+      const fade = Math.min(1, Math.min(k.a - A0, A1 - k.a) / 0.1);
+      k.c.scale.setScalar(Math.max(0.02, fade));
+      k.c.position.set(Math.cos(k.a) * lane, G + 0.012, Math.sin(k.a) * lane);
+      k.c.rotation.y = Math.atan2(-Math.cos(k.a) * k.dir, -Math.sin(k.a) * k.dir);
     }
   });
 
@@ -1057,7 +1092,7 @@ export function buildTown(): Town {
   const smokeAge = new Float32Array(chimneys.length * SM).map((_v, i) => (i % SM) / SM);
   const smokeGeo = new THREE.BufferGeometry();
   smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
-  smokeGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 5);
+  smokeGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 6);
   const smoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({ map: dotTexture(0.25), color: 0xd5dbe8, size: 0.11, transparent: true, opacity: 0.5, depthWrite: false }));
   group.add(smoke);
   animated.push((t, dt) => {
@@ -1077,14 +1112,14 @@ export function buildTown(): Town {
 
   // Street lamps with a warm glow.
   const glowMat = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xffc27a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-  for (const [x, z] of [
-    [-0.45, 0.65],
-    [1.45, 0.2],
-    [0.35, 1.95],
-    [2.2, 1.5],
-    [-0.85, 1.88],
-    [1.0, -0.05],
-  ] as const) {
+  const lampSpots: Array<[number, number]> = [
+    [-0.65, -0.12],
+    [1.4, -0.12],
+    [-0.4, 2.15],
+    [1.35, 2.15],
+  ];
+  for (const deg of [45, 72, 100, 122]) lampSpots.push([Math.cos((deg * Math.PI) / 180) * 2.72, Math.sin((deg * Math.PI) / 180) * 2.72]);
+  for (const [x, z] of lampSpots) {
     const l = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.36, 6), std(0x2a2f3a));
     pole.position.y = 0.18;
@@ -1100,35 +1135,45 @@ export function buildTown(): Town {
 
   // Forest.
   const spruce = new THREE.InstancedMesh(spruceGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 90);
-  const avoid: Array<[number, number, number]> = [
-    [-0.75, -0.95, 0.85],
-    [-1.75, 0.2, 0.55],
-    [-1.2, 0.5, 0.45],
-    [ice.x, ice.z, 1.15],
-    [1.2, -0.45, 1.25],
-    [1.0, -1.1, 0.8],
-    [1.35, -1.6, 0.5],
-    [1.98, 0.95, 0.75],
-    [2.1, -0.45, 0.95],
-    [0.5, -1.15, 0.4],
-  ];
-  for (let x = -1.3; x <= 1.4; x += 0.5) avoid.push([x, -2.0, 0.42]);
-  avoid.push([-0.35, -1.62, 0.5], [-1.7, -1.25, 0.4]);
+  // Trees stand only where nothing else does: the outer rim, minus the road, the railway and the ski run.
+  const skiDir = new THREE.Vector2(Math.cos(SKI_ROT), -Math.sin(SKI_ROT));
+  const skiO = new THREE.Vector2(-2.55, -1.0);
+  const keepClear = (x: number, z: number): boolean => {
+    const rho = Math.hypot(x, z);
+    const ang = Math.atan2(z, x);
+    if (ang > THREE.MathUtils.degToRad(14) && ang < THREE.MathUtils.degToRad(146) && rho > 2.4) return true; // the road and its verge
+    if (Math.abs(z - TZ) < 0.42 && Math.abs(x) < 2.5) return true; // the railway and its tunnels
+    const rx = x - skiO.x;
+    const rz = z - skiO.y;
+    const along = rx * skiDir.x + rz * skiDir.y;
+    if (along > -0.4 && along < 3.0 && Math.abs(rx * skiDir.y - rz * skiDir.x) < 0.65) return true; // the ski run
+    for (const [ax, az, ar] of [
+      [-1.0, -0.95, 0.9],
+      [0.5, 1.0, 1.3],
+      [0.4, -0.5, 1.3],
+      [1.2, -1.3, 0.8],
+      [-0.45, -1.65, 0.6],
+      [-1.95, -1.7, 0.4],
+      [1.95, 0.85, 0.85],
+      [2.45, -0.5, 0.95],
+      [-2.15, 1.5, 0.55],
+      [-1.65, 1.95, 0.35],
+    ] as const)
+      if (Math.hypot(x - ax, z - az) < ar) return true;
+    return false;
+  };
   const rt = rng(99);
   const m = new THREE.Matrix4();
   const col = new THREE.Color();
   let placed = 0;
-  for (let tries = 0; tries < 2000 && placed < 90; tries++) {
+  for (let tries = 0; tries < 6000 && placed < 90; tries++) {
     const ang = rt() * Math.PI * 2;
-    const rad = Math.sqrt(rt()) * 2.35;
+    const rad = 2.2 + Math.sqrt(rt()) * 1.0;
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad;
-    const edge = (z < -0.3 && rad > 1.0) || x < -1.2 || (x > 2.0 && z < 0.2);
-    if (!edge || z > 0.6) continue;
-    if (avoid.some(([ax, az, ar]) => Math.hypot(x - ax, z - az) < ar)) continue;
-    if (placed > 0 && tries % 3 === 0 && rad < 1.9) continue;
-    const s = (0.5 + rt() * 0.55) * (rad > 1.9 ? 1.05 : 0.85);
-    m.compose(new THREE.Vector3(x, G, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rt() * 6), new THREE.Vector3(s, s * (0.9 + rt() * 0.3), s));
+    if (rad > GROUND - 0.15 || keepClear(x, z)) continue;
+    const s0 = (0.5 + rt() * 0.55) * (rad > 2.8 ? 1.05 : 0.85);
+    m.compose(new THREE.Vector3(x, G, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rt() * 6), new THREE.Vector3(s0, s0 * (0.9 + rt() * 0.3), s0));
     spruce.setMatrixAt(placed, m);
     col.setScalar(0.8 + rt() * 0.3);
     spruce.setColorAt(placed, col);
