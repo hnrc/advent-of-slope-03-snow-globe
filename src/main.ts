@@ -234,8 +234,8 @@ const profile = [
   [3.34, BASE_Y + 0.7],
   [3.1, BASE_Y + 0.92],
   [2.95, BASE_Y + 1.0],
-  [2.74, G + 0.0],
-  [2.0, G + 0.0],
+  [2.74, G - 0.07],
+  [2.0, G - 0.07],
 ].map(([a, b]) => new THREE.Vector2(a, b));
 const base = new THREE.Mesh(
   new THREE.LatheGeometry(profile, 96),
