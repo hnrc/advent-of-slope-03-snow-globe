@@ -24,7 +24,8 @@ scene.add(globe);
 const BASE_Y = G - 1.18;
 
 // ---- Light: a low winter sun behind the town, cold sky fill, warm lamps.
-scene.add(new THREE.HemisphereLight(0xaec4ff, 0x6f7aa8, 1.25));
+const hemi = new THREE.HemisphereLight(0xaec4ff, 0x6f7aa8, 1.25);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffc48a, 3.2);
 sun.position.set(-4, 2.4, -3);
 sun.castShadow = true;
@@ -41,7 +42,7 @@ fill.position.set(2.5, 3, 7);
 globe.add(fill);
 
 // ---- Sky dome inside the glass, painted like the last picture: sun on the horizon, spruce forest below it.
-function skyTexture(): THREE.CanvasTexture {
+function skyTexture(night: boolean): THREE.CanvasTexture {
   const W = 2048;
   const H = 1024;
   const c = document.createElement('canvas');
@@ -50,30 +51,39 @@ function skyTexture(): THREE.CanvasTexture {
   const x = c.getContext('2d')!;
   const horizon = H / 2;
   const g = x.createLinearGradient(0, 0, 0, horizon + 12);
-  g.addColorStop(0, '#2c3f7a');
-  g.addColorStop(0.45, '#6f84c4');
-  g.addColorStop(0.78, '#d9a7b0');
-  g.addColorStop(0.93, '#ffc67a');
-  g.addColorStop(1, '#ffe2a0');
+  const stops = night
+    ? ['#04061a', '#0a1236', '#17285a', '#2a4274', '#3d5a88']
+    : ['#2c3f7a', '#6f84c4', '#d9a7b0', '#ffc67a', '#ffe2a0'];
+  [0, 0.45, 0.78, 0.93, 1].forEach((o, i) => g.addColorStop(o, stops[i]!));
   x.fillStyle = g;
   x.fillRect(0, 0, W, horizon + 12);
   const sx = W * 0.8976;
   const sy = horizon - 24;
-  for (const [rad, a] of [
-    [420, 0.28],
-    [190, 0.45],
-    [70, 0.9],
-  ] as const) {
-    const rg = x.createRadialGradient(sx, sy, 0, sx, sy, rad);
-    rg.addColorStop(0, `rgba(255,236,170,${a})`);
-    rg.addColorStop(1, 'rgba(255,200,120,0)');
+  const sx2 = night ? W * 0.18 : sx;
+  const sy2 = night ? horizon - 330 : sy;
+  for (const [rad, a] of night ? ([[260, 0.18], [90, 0.4]] as const) : ([[420, 0.28], [190, 0.45], [70, 0.9]] as const)) {
+    const rg = x.createRadialGradient(sx2, sy2, 0, sx2, sy2, rad);
+    rg.addColorStop(0, night ? `rgba(190,215,255,${a})` : `rgba(255,236,170,${a})`);
+    rg.addColorStop(1, night ? 'rgba(150,180,255,0)' : 'rgba(255,200,120,0)');
     x.fillStyle = rg;
-    x.fillRect(sx - rad, sy - rad, rad * 2, rad * 2);
+    x.fillRect(sx2 - rad, sy2 - rad, rad * 2, rad * 2);
   }
-  x.fillStyle = '#fff6d6';
+  x.fillStyle = night ? '#eef3ff' : '#fff6d6';
   x.beginPath();
-  x.arc(sx, sy, 15, 0, 7);
+  x.arc(sx2, sy2, night ? 26 : 15, 0, 7);
   x.fill();
+  if (night) {
+    x.fillStyle = '#17285a';
+    x.beginPath();
+    x.arc(sx2 + 14, sy2 - 6, 24, 0, 7);
+    x.fill();
+    const rs2 = rng(31);
+    for (let i = 0; i < 520; i++) {
+      x.fillStyle = `rgba(255,255,255,${0.25 + rs2() * 0.75})`;
+      const sz = rs2() < 0.1 ? 2.6 : 1.4;
+      x.fillRect(rs2() * W, rs2() * (horizon - 30), sz, sz);
+    }
+  }
   // Streaks of cloud.
   const r = rng(4);
   for (let i = 0; i < 26; i++) {
@@ -91,15 +101,30 @@ function skyTexture(): THREE.CanvasTexture {
     x.fillRect(cx - w, cy - w, w * 2, w * 2);
     x.restore();
   }
+  // The Höga Kusten: blue hills on the horizon.
+  const hr = rng(8);
+  for (let layer = 0; layer < 2; layer++) {
+    x.fillStyle = night ? (layer ? '#1a2a4c' : '#222f55') : layer ? '#7c8fb3' : '#9aa9c8';
+    x.beginPath();
+    x.moveTo(0, horizon + 10);
+    const ph1 = hr() * 6;
+    const ph2 = hr() * 6;
+    for (let px = 0; px <= W; px += 8) {
+      const hh = (layer ? 34 : 56) + 24 * Math.sin(px * 0.004 + ph1) + 14 * Math.sin(px * 0.011 + ph2) + (layer ? 0 : 18 * Math.sin(px * 0.0021));
+      x.lineTo(px, horizon - hh);
+    }
+    x.lineTo(W, horizon + 10);
+    x.fill();
+  }
   // Far forest.
   const fg = x.createLinearGradient(0, horizon - 30, 0, H * 0.68);
-  fg.addColorStop(0, '#4a5f86');
-  fg.addColorStop(0.35, '#c4d4ec');
-  fg.addColorStop(1, '#eaf1ff');
+  fg.addColorStop(0, night ? '#1b2a4a' : '#4a5f86');
+  fg.addColorStop(0.35, night ? '#46608d' : '#c4d4ec');
+  fg.addColorStop(1, night ? '#5a74a0' : '#eaf1ff');
   x.fillStyle = fg;
   x.fillRect(0, horizon - 4, W, H);
   for (let layer = 0; layer < 2; layer++) {
-    x.fillStyle = layer ? '#1f3a40' : '#3b536b';
+    x.fillStyle = night ? (layer ? '#0c1b26' : '#14263a') : layer ? '#1f3a40' : '#3b536b';
     const base = horizon + 8 + layer * 14;
     for (let px = -20; px < W + 20; px += 7 + r() * 5) {
       const h = (layer ? 20 : 26) + r() * 28;
@@ -118,21 +143,54 @@ function skyTexture(): THREE.CanvasTexture {
   return t;
 }
 const CUT = Math.acos(G / R);
-const dome = new THREE.Mesh(
-  new THREE.SphereGeometry(R - 0.04, 64, 48, 0, Math.PI * 2, 0, CUT),
-  new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, toneMapped: false }),
-);
-globe.add(dome);
+const domeGeo = new THREE.SphereGeometry(R - 0.04, 64, 48, 0, Math.PI * 2, 0, CUT);
+const dome = new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ map: skyTexture(false), side: THREE.BackSide, toneMapped: false }));
+const nightMat = new THREE.MeshBasicMaterial({ map: skyTexture(true), side: THREE.BackSide, toneMapped: false, transparent: true, opacity: 0, depthWrite: false });
+const nightDome = new THREE.Mesh(domeGeo, nightMat);
+nightDome.renderOrder = 1;
+const auroraMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.BackSide,
+  uniforms: { t: { value: 0 }, k: { value: 0 } },
+  vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    varying vec3 p; uniform float t; uniform float k;
+    void main(){
+      float a = atan(p.z, p.x);
+      float h = p.y / ${(R - 0.04).toFixed(2)};
+      float band = sin(a * 3.0 + t * 0.35 + sin(a * 7.0 + t * 0.6) * 0.6) * 0.5 + 0.5;
+      float curtain = smoothstep(0.12, 0.34, h) * (1.0 - smoothstep(0.34, 0.95, h));
+      float rays = 0.55 + 0.45 * sin(a * 46.0 + t * 1.3 + sin(a * 13.0 - t) * 2.0);
+      float v = band * curtain * rays * k;
+      vec3 c = mix(vec3(0.15, 1.0, 0.55), vec3(0.65, 0.3, 0.95), smoothstep(0.2, 0.7, h + 0.15 * sin(a * 5.0 + t * 0.4)));
+      gl_FragColor = vec4(c * v * 0.85, v);
+    }`,
+});
+const aurora = new THREE.Mesh(domeGeo, auroraMat);
+aurora.renderOrder = 2;
+globe.add(dome, nightDome, aurora);
 
 // ---- The town.
 const town = buildTown();
 const turntable = new THREE.Group();
+turntable.rotation.y = Number(new URLSearchParams(location.search).get('rot') ?? 0);
 turntable.add(town.group);
 globe.add(turntable);
 
 // ---- The glass, the wooden base and the plaque.
 const pmrem = new THREE.PMREMGenerator(renderer);
 const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const nightBtn = document.querySelector<HTMLButtonElement>('#night');
+const startNight = new URLSearchParams(location.search).has('night');
+let night = startNight ? 1 : 0;
+let nightTarget = night;
+if (nightBtn && startNight) nightBtn.textContent = 'Day';
+nightBtn?.addEventListener('click', () => {
+  nightTarget = nightTarget ? 0 : 1;
+  nightBtn.textContent = nightTarget ? 'Day' : 'Night';
+});
 const glass = new THREE.Mesh(
   new THREE.SphereGeometry(R, 96, 64, 0, Math.PI * 2, 0, CUT),
   new THREE.MeshPhysicalMaterial({
@@ -361,7 +419,10 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   spin = (dx * 0.006) / (dtm / 1000) / 60;
   turntable.rotation.y += dx * 0.006;
   const speed = Math.hypot(dx, dy) / dtm; // px per ms
-  if (speed > 0.6) shake(Math.min(0.12, speed * 0.04));
+  if (speed > 0.6) {
+    shake(Math.min(0.12, speed * 0.04));
+    if (speed > 1.6) town.jump();
+  }
   wobble.vx += dx * 0.0012;
   wobble.vy += dy * 0.0012;
 });
@@ -397,12 +458,14 @@ async function enableMotion(): Promise<void> {
 button?.addEventListener('click', () => {
   interacted = true;
   shake(1.1);
+  town.jump();
   void enableMotion();
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Space' && e.target === document.body) {
     e.preventDefault();
     shake(1.1);
+    town.jump();
   }
 });
 
@@ -445,6 +508,15 @@ renderer.setAnimationLoop(() => {
   globe.position.set(0, 0, 0);
   globe.rotation.z = THREE.MathUtils.clamp(-wobble.x, -0.05, 0.05);
   globe.rotation.x = THREE.MathUtils.clamp(wobble.y, -0.05, 0.05);
+  night += (nightTarget - night) * Math.min(1, 1.6 * dt);
+  nightMat.opacity = night;
+  auroraMat.uniforms.t!.value = time;
+  auroraMat.uniforms.k!.value = night;
+  sun.intensity = 3.2 - 2.5 * night;
+  sun.color.setHex(night > 0.5 ? 0x8fa8ff : 0xffc48a);
+  hemi.intensity = 1.25 - 0.7 * night;
+  fill.intensity = 1.5 - 0.9 * night;
+  town.setNight(night);
   town.update(time, dt);
   stepFlakes(time, dt);
   renderer.render(scene, camera);

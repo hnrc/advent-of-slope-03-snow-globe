@@ -21,6 +21,7 @@ const std = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterial
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 
 const snowMat = std(0xf4f7ff, { roughness: 0.95 });
+const litMats: THREE.MeshStandardMaterial[] = [];
 
 export function dotTexture(soft = 0.0): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -85,6 +86,7 @@ function facade(wall: string, cols: number, rows: number, seed: number, litChanc
 function block(w: number, h: number, d: number, wall: string, cols: number, rows: number, seed: number, lit = 0.4) {
   const f = facade(wall, cols, rows, seed, lit);
   const side = std(0xffffff, { map: f.map, emissive: 0xffffff, emissiveMap: f.emissiveMap, emissiveIntensity: 0.85 });
+  litMats.push(side);
   const top = snowMat;
   return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, top, top, side, side]);
 }
@@ -285,6 +287,252 @@ function skiTower(): THREE.Group {
   return g;
 }
 
+const strut = (a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.BufferGeometry => {
+  const g = new THREE.BoxGeometry(t, a.distanceTo(b), t);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  const m = a.clone().add(b).multiplyScalar(0.5);
+  return g.translate(m.x, m.y, m.z);
+};
+
+const steel = std(0x5b6573, { roughness: 0.6, metalness: 0.3 });
+
+// A lattice harbour crane, like the two on the quay: a tapering mast, a coloured cab and a slewing boom.
+function crane(cab: number): { group: THREE.Group; boom: THREE.Group } {
+  const g = new THREE.Group();
+  const parts: THREE.BufferGeometry[] = [];
+  const H = 1.35;
+  const n = 7;
+  const corner = (i: number, k: number) => {
+    const w = 0.17 + (0.07 - 0.17) * (i / n);
+    return new THREE.Vector3((k & 1 ? 1 : -1) * w, (i * H) / n, (k & 2 ? 1 : -1) * w);
+  };
+  const faces = [
+    [0, 1],
+    [1, 3],
+    [3, 2],
+    [2, 0],
+  ] as const;
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 4; k++) parts.push(strut(corner(i, k), corner(i + 1, k), 0.014));
+    for (const [p, q] of faces) {
+      parts.push(strut(corner(i, p), corner(i + 1, q), 0.008));
+      parts.push(strut(corner(i, q), corner(i + 1, p), 0.008));
+    }
+  }
+  for (let i = 0; i <= n; i++) for (const [p, q] of faces) parts.push(strut(corner(i, p), corner(i, q), 0.01));
+  g.add(new THREE.Mesh(mergeGeometries(parts)!, steel));
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.2), steel);
+  deck.position.y = H + 0.015;
+  const house = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.2), std(cab, { roughness: 0.55 }));
+  house.position.y = H + 0.11;
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.02, 0.21), snowMat);
+  cap.position.y = H + 0.2;
+  g.add(deck, house, cap);
+
+  const boom = new THREE.Group();
+  boom.position.y = H + 0.12;
+  const bp: THREE.BufferGeometry[] = [];
+  const ang = 0.62;
+  const len = 0.95;
+  const tip = new THREE.Vector3(Math.cos(ang) * len, Math.sin(ang) * len, 0);
+  for (const z of [-0.03, 0.03]) bp.push(strut(new THREE.Vector3(0.08, 0.05, z), tip.clone().setZ(z), 0.012));
+  for (let i = 0; i < 7; i++) {
+    const a = new THREE.Vector3(0.08, 0.05, 0).lerp(tip, i / 7);
+    const b = new THREE.Vector3(0.08, 0.05, 0).lerp(tip, (i + 1) / 7);
+    bp.push(strut(a.clone().setZ(i % 2 ? 0.03 : -0.03), b.clone().setZ(i % 2 ? -0.03 : 0.03), 0.007));
+  }
+  bp.push(strut(new THREE.Vector3(0, 0.05, 0), new THREE.Vector3(-0.3, 0.07, 0), 0.016));
+  bp.push(strut(tip, new THREE.Vector3(tip.x, tip.y - 0.55, 0), 0.004));
+  boom.add(new THREE.Mesh(mergeGeometries(bp)!, steel));
+  const weight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, 0.09), std(0x3d4450));
+  weight.position.set(-0.32, 0.07, 0);
+  const hook = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.03), std(0xe8962a));
+  hook.position.set(tip.x, tip.y - 0.56, 0);
+  boom.add(weight, hook);
+  g.add(boom);
+  return { group: g, boom };
+}
+
+// The white steamer, frozen into the ice.
+function ship(): THREE.Group {
+  const g = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.37, -0.1).lineTo(0.2, -0.1).lineTo(0.4, 0).lineTo(0.2, 0.1).lineTo(-0.37, 0.1).closePath();
+  const lower = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false }).rotateX(-Math.PI / 2), std(0x2b3440));
+  const upper = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }).rotateX(-Math.PI / 2), std(0xf3f5f7));
+  upper.position.y = 0.03;
+  g.add(lower, upper);
+  const cabin = block(0.3, 0.1, 0.16, '#f3f5f7', 6, 1, 14, 0.5);
+  cabin.position.set(-0.06, 0.14, 0);
+  const deck = block(0.16, 0.07, 0.12, '#f3f5f7', 3, 1, 15, 0.5);
+  deck.position.set(-0.08, 0.225, 0);
+  const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.09, 10), std(0xc23a2e));
+  funnel.position.set(-0.14, 0.31, 0);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.025, 10), std(0x1d2025));
+  band.position.set(-0.14, 0.345, 0);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.2, 5), std(0xdddddd));
+  mast.position.set(0.2, 0.19, 0);
+  g.add(cabin, deck, funnel, band, mast);
+  return g;
+}
+
+// Hägglunds Arena: grey hall, red tower, dark glass.
+function arena(): THREE.Group {
+  const g = new THREE.Group();
+  const W = 1024;
+  const H = 380;
+  const a = document.createElement('canvas');
+  const b = document.createElement('canvas');
+  a.width = b.width = W;
+  a.height = b.height = H;
+  const ca = a.getContext('2d')!;
+  const cb = b.getContext('2d')!;
+  ca.fillStyle = '#a3a9b1';
+  ca.fillRect(0, 0, W, H);
+  cb.fillStyle = '#000';
+  cb.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 34) {
+    ca.fillStyle = 'rgba(0,0,0,0.07)';
+    ca.fillRect(x, 0, 2, H);
+  }
+  ca.fillStyle = '#6d747d';
+  ca.fillRect(0, 0, W, 40);
+  ca.fillStyle = '#2a3342';
+  ca.fillRect(0, H - 120, W, 90);
+  cb.fillStyle = '#ffcf8a';
+  for (let x = 14; x < W - 20; x += 46) {
+    ca.fillStyle = '#ffd9a0';
+    ca.fillRect(x, H - 108, 26, 64);
+    cb.fillRect(x, H - 108, 26, 64);
+  }
+  ca.fillStyle = '#f2f4f6';
+  ca.font = '800 66px system-ui, sans-serif';
+  ca.textBaseline = 'middle';
+  ca.fillText('HÄGGLUNDS ARENA', 40, 130);
+  cb.fillStyle = '#ffffff';
+  cb.font = '800 66px system-ui, sans-serif';
+  cb.textBaseline = 'middle';
+  cb.fillText('HÄGGLUNDS ARENA', 40, 130);
+  ca.fillStyle = '#c5cbd2';
+  ca.fillRect(0, 205, W, 8);
+  const map = new THREE.CanvasTexture(a);
+  const em = new THREE.CanvasTexture(b);
+  map.colorSpace = em.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const plain = std(0xa3a9b1);
+  const front = std(0xffffff, { map, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 0.8 });
+  litMats.push(front);
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.62, 0.7), [plain, plain, snowMat, plain, front, plain]);
+  hall.position.set(0.1, 0.31, 0);
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.92, 0.7), [std(0xa42a2e), std(0xa42a2e), snowMat, std(0xa42a2e), std(0xa42a2e), std(0xa42a2e)]);
+  tower.position.set(-0.58, 0.46, 0);
+  const glassMat = std(0x1c2740, { roughness: 0.2, metalness: 0.4, emissive: 0xffbf70, emissiveIntensity: 0.3 });
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.02), glassMat);
+  strip.position.set(-0.58, 0.46, 0.355);
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.62, 0.05), glassMat);
+  fin.position.set(0.38, 0.31, 0.36);
+  g.add(hall, tower, strip, fin);
+  return g;
+}
+
+// A ski jumper who rides the in-run of the tower, flies, lands and glides out onto the snow.
+function makeJumper(parent: THREE.Object3D): { update(dt: number): void; trigger(): void } {
+  const L = 1.35;
+  const a = 0.52;
+  const x0 = 0.26;
+  const y0 = 1.5;
+  const dx = Math.cos(a);
+  const dy = -Math.sin(a);
+  const sk = new THREE.Group();
+  const torso = new THREE.Group();
+  torso.position.y = 0.07;
+  const suit = std(0xff7a1a);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.11, 8), suit);
+  body.position.y = 0.055;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), std(0xf4f4f6));
+  head.position.y = 0.135;
+  torso.add(body, head);
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.07, 8), std(0x1d2438));
+  legs.position.y = 0.035;
+  sk.add(torso, legs);
+  for (const z of [-0.022, 0.022]) {
+    const ski = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.007, 0.012), std(0x1f2430));
+    ski.position.set(0.04, 0.004, z);
+    sk.add(ski);
+  }
+  sk.scale.setScalar(1.25);
+  sk.visible = false;
+  parent.add(sk);
+  let phase: 'wait' | 'slide' | 'fly' | 'glide' | 'fade' = 'wait';
+  let timer = 5;
+  let u = 0;
+  let px = 0;
+  let py = 0;
+  let vx = 0;
+  let vy = 0;
+  let pitch = 0;
+  let lean = 0;
+  return {
+    trigger() {
+      if (phase === 'wait') timer = Math.min(timer, 0.5);
+    },
+    update(dt) {
+      if (phase === 'wait') {
+        timer -= dt;
+        if (timer <= 0) {
+          phase = 'slide';
+          u = 0;
+          sk.visible = true;
+          sk.scale.setScalar(1.25);
+        }
+      } else if (phase === 'slide') {
+        u += dt / 1.5;
+        const s = L * Math.min(u, 1) ** 2;
+        px = x0 + dx * s;
+        py = y0 + dy * s + 0.06;
+        pitch = -a;
+        lean = 1.1;
+        if (u >= 1) {
+          phase = 'fly';
+          vx = 1.15 * dx;
+          vy = 1.15 * dy + 0.4;
+        }
+      } else if (phase === 'fly') {
+        vy -= 1.8 * dt;
+        px += vx * dt;
+        py += vy * dt;
+        pitch += (-0.3 - pitch) * Math.min(1, 3 * dt);
+        lean += (1.35 - lean) * Math.min(1, 4 * dt);
+        if (py <= 0) {
+          py = 0;
+          phase = 'glide';
+          vx *= 0.8;
+        }
+      } else if (phase === 'glide') {
+        vx *= Math.exp(-2.2 * dt);
+        px += vx * dt;
+        pitch += (0 - pitch) * Math.min(1, 8 * dt);
+        lean += (0.15 - lean) * Math.min(1, 6 * dt);
+        if (vx < 0.03) {
+          phase = 'fade';
+          timer = 1.2;
+        }
+      } else {
+        timer -= dt;
+        sk.scale.setScalar(1.25 * Math.max(0, Math.min(1, timer / 0.5)));
+        if (timer <= 0) {
+          sk.visible = false;
+          phase = 'wait';
+          timer = 7 + Math.random() * 5;
+        }
+      }
+      sk.position.set(px, py, 0);
+      sk.rotation.z = pitch;
+      torso.rotation.z = -lean * 0.6;
+    },
+  };
+}
+
 function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const c = new THREE.Color(hex);
   const n = g.attributes.position!.count;
@@ -311,11 +559,15 @@ function spruceGeometry(): THREE.BufferGeometry {
 export interface Town {
   group: THREE.Group;
   update(t: number, dt: number): void;
+  setNight(n: number): void;
+  jump(): void;
 }
 
 export function buildTown(): Town {
   const group = new THREE.Group();
   const animated: Array<(t: number, dt: number) => void> = [];
+  const glows: THREE.Sprite[] = [];
+  let fireBase = 2.0;
   const place = (o: THREE.Object3D, x: number, z: number, y = 0, rot = 0) => {
     o.position.set(x, G + y, z);
     o.rotation.y = rot;
@@ -333,7 +585,6 @@ export function buildTown(): Town {
     [-1.7, -1.0, 0.9, 0.35, 0.8],
     [1.9, -1.2, 0.8, 0.25, 0.8],
     [-0.4, 1.9, 0.8, 0.14, 0.6],
-    [2.0, 0.6, 0.55, 0.16, 0.7],
     [-2.0, 0.9, 0.5, 0.2, 0.6],
     [0.9, -2.0, 0.9, 0.2, 0.5],
   ] as const) {
@@ -345,7 +596,9 @@ export function buildTown(): Town {
 
   // Landmarks.
   place(utsikten(), -0.75, -0.95, 0.08, 0.35);
-  place(skiTower(), -1.75, 0.2, 0, -0.75);
+  const ski = place(skiTower(), -1.75, 0.2, 0, -0.75);
+  const jumper = makeJumper(ski);
+  animated.push((_t, dt) => jumper.update(dt));
 
   // Waterfront houses, gables to the bay.
   const wall = ['#b3342f', '#dba43f', '#a63a2e', '#e8c98a', '#c9644a', '#8a3a30', '#d98b3a'];
@@ -359,12 +612,30 @@ export function buildTown(): Town {
   place(house(0.52, 0.9, 0.6, '#d7b98f', 3, 4, 71), 0.5, -1.15);
   place(house(0.46, 1.05, 0.55, '#b33a30', 2, 5, 72), 1.1, -1.12);
   place(house(0.5, 0.8, 0.55, '#e5c27a', 2, 4, 73), 1.7, -1.0);
-  const hotel = block(0.58, 1.9, 0.5, '#4a5262', 3, 9, 88, 0.5);
+  const hotel = block(0.58, 1.9, 0.5, '#dfe5ea', 3, 9, 88, 0.5);
   hotel.position.y = 0.95;
   place(hotel, 1.35, -1.6, 0.95);
   const hroof = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.54), snowMat);
   hroof.position.set(1.35, G + 1.92, -1.6);
   group.add(hroof);
+
+  // Hägglunds Arena, the hockey temple.
+  place(arena(), 0.3, -1.95, 0.0);
+
+  // The quay with its two harbour cranes, and the old steamer frozen into the bay.
+  const qm = std(0x7d848d);
+  place(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 1.5), [qm, qm, snowMat, qm, qm, qm]), 2.12, 0.65, 0.035);
+  for (const [z, cab, ph] of [
+    [0.25, 0x2f7d4f, 0],
+    [0.98, 0x2a6bb8, 2.1],
+  ] as const) {
+    const c = crane(cab);
+    place(c.group, 2.1, z, 0.07);
+    animated.push((t) => {
+      c.boom.rotation.y = Math.PI + 0.3 * Math.sin(t * 0.22 + ph);
+    });
+  }
+  place(ship(), 1.42, 1.0, 0.02, Math.PI / 2);
 
   // The frozen bay.
   const ice = new THREE.Vector3(0.55, G, 0.98);
@@ -388,6 +659,7 @@ export function buildTown(): Town {
   deck.position.set(0.55, G + 0.03, -0.1);
   group.add(deck);
 
+  const skaters: THREE.Group[] = [];
   const jackets = [0xd8282f, 0x2b62c8, 0xf0b92b, 0x2f9a58, 0x8f45b8, 0xe9ebef];
   const rs = rng(5);
   jackets.forEach((j, i) => {
@@ -402,7 +674,7 @@ export function buildTown(): Town {
     const hat = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), std(i % 2 ? 0xd8282f : 0x1d2438));
     hat.position.set(0, 0.226, 0.012);
     sk.add(body, legs, head, hat);
-    if (i % 2 === 0) {
+    {
       const stick = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.15, 0.011), std(0x9b6b3a));
       stick.position.set(0.07, 0.1, 0.06);
       stick.rotation.x = 0.5;
@@ -410,8 +682,9 @@ export function buildTown(): Town {
     }
     sk.scale.setScalar(1.15);
     group.add(sk);
-    const rx = 0.35 + rs() * 0.4;
-    const rz = 0.3 + rs() * 0.35;
+    skaters.push(sk);
+    const rx = 0.22 + rs() * 0.36;
+    const rz = 0.2 + rs() * 0.3;
     const sp = (0.35 + rs() * 0.45) * (i % 2 ? 1 : -1);
     const ph = rs() * 6.28;
     const cx = (rs() - 0.5) * 0.2;
@@ -425,8 +698,56 @@ export function buildTown(): Town {
     });
   });
 
+  // Two goals and a puck that gets passed from skater to skater.
+  for (const dir of [1, -1]) {
+    const goal = new THREE.Group();
+    const red = std(0xc92a2a);
+    for (const x of [-0.07, 0.07]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.07, 0.012), red);
+      post.position.set(x, 0.035, 0);
+      goal.add(post);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.012), red);
+    bar.position.y = 0.07;
+    const net = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
+    net.position.set(0, 0.035, -0.03);
+    goal.add(bar, net);
+    goal.position.set(ice.x, G + 0.03, ice.z + dir * 0.82);
+    goal.rotation.y = dir > 0 ? 0 : Math.PI;
+    group.add(goal);
+  }
+  const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.008, 12), std(0x15171c));
+  group.add(puck);
+  let holder = 0;
+  let target = -1;
+  let tHold = 0;
+  let tPass = 0;
+  const from = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  animated.push((t) => {
+    const hs = skaters[holder]!;
+    const lead = (s: THREE.Object3D, k: number) => new THREE.Vector3(s.position.x + Math.sin(s.rotation.y) * k, G + 0.036, s.position.z + Math.cos(s.rotation.y) * k);
+    if (target < 0) {
+      puck.position.copy(lead(hs, 0.07));
+      if (t - tHold > 1.7) {
+        target = (holder + 1 + Math.floor(Math.random() * (skaters.length - 1))) % skaters.length;
+        tPass = t;
+        from.copy(puck.position);
+      }
+    } else {
+      const u = Math.min(1, (t - tPass) / 0.75);
+      to.copy(lead(skaters[target]!, 0.18));
+      puck.position.lerpVectors(from, to, 1 - (1 - u) ** 2);
+      if (u >= 1) {
+        holder = target;
+        target = -1;
+        tHold = t;
+      }
+    }
+  });
+
   // Campfire with two people.
-  const fire = new THREE.Vector3(1.75, G, 1.05);
+  const fire = new THREE.Vector3(-1.35, G, 1.55);
   const log = std(0x4b2f1c);
   for (let i = 0; i < 3; i++) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 6), log);
@@ -461,7 +782,7 @@ export function buildTown(): Town {
       f.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
       f.position.y = G + 0.03 + (0.2 - i * 0.04) * 0.5 * s;
     });
-    fireLight.intensity = 2.0 + 0.5 * Math.sin(t * 17) + 0.3 * Math.sin(t * 29);
+    fireLight.intensity = fireBase + 0.5 * Math.sin(t * 17) + 0.3 * Math.sin(t * 29);
     for (let i = 0; i < 18; i++) {
       ev[i] = ev[i]! + dt * 0.5;
       if (ev[i]! > 1) ev[i] = 0;
@@ -503,16 +824,16 @@ export function buildTown(): Town {
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 6, 14).rotateX(Math.PI / 2), std(0xd8282f));
   scarf.position.y = 0.245;
   sm.add(carrot, scarf);
-  place(sm, -0.55, 1.5, 0.0, 0.5);
+  place(sm, -1.0, 0.95, 0.0, 0.7);
 
   // Street lamps with a warm glow.
   const glowMat = new THREE.SpriteMaterial({ map: dotTexture(0.1), color: 0xffc27a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   for (const [x, z] of [
     [-0.45, 0.65],
-    [1.4, 0.2],
-    [0.2, 2.0],
-    [2.0, 1.45],
-    [-1.05, 1.45],
+    [1.45, 0.2],
+    [0.35, 2.05],
+    [2.2, 1.5],
+    [-0.85, 1.95],
     [1.0, -0.05],
   ] as const) {
     const l = new THREE.Group();
@@ -523,6 +844,7 @@ export function buildTown(): Town {
     const glow = new THREE.Sprite(glowMat);
     glow.scale.setScalar(0.3);
     glow.position.y = 0.38;
+    glows.push(glow);
     l.add(pole, bulb, glow);
     place(l, x, z);
   }
@@ -537,8 +859,8 @@ export function buildTown(): Town {
     [1.2, -0.45, 1.25],
     [1.0, -1.1, 0.8],
     [1.35, -1.6, 0.5],
-    [fire.x, fire.z, 0.5],
-    [-0.55, 1.5, 0.3],
+    [2.1, 0.65, 0.8],
+    [0.3, -1.95, 1.0],
     [0.5, -1.15, 0.4],
   ];
   const rt = rng(99);
@@ -577,5 +899,13 @@ export function buildTown(): Town {
     update(t, dt) {
       for (const a of animated) a(t, dt);
     },
+    setNight(n) {
+      for (const m of litMats) m.emissiveIntensity = 0.85 + 0.95 * n;
+      glowMat.opacity = 0.5 + 0.5 * n;
+      for (const g of glows) g.scale.setScalar(0.28 + 0.2 * n);
+      (iceMesh.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.28 + 0.4 * n;
+      fireBase = 2.0 + 1.4 * n;
+    },
+    jump: () => jumper.trigger(),
   };
 }
